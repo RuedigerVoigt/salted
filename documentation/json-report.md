@@ -18,7 +18,7 @@ The schema is published as JSON Schema: [report-schema-1.json](report-schema-1.j
 ## Guarantees
 
 * **Always valid JSON.** The report is written by Python's `json` module, never assembled from a template.
-* **Complete or not at all.** A report file is written to a temporary file in the same folder and then moved into place, so a reader never sees a half-written file, and a failed write leaves an earlier report untouched.
+* **Complete or not at all.** A report file is written to a temporary file in the same folder and then moved into place, so a reader never sees a half-written file, and a failed write leaves an earlier report untouched. A report that replaces an earlier one keeps its permissions: an owner-only report stays owner-only.
 * **Every completed run writes one**, including a run that found no files, and a run that fails `--raise_for_dead_links`: the report is written first, then salted exits with code 1. If salted stops before checking (an invalid setting, a missing path), it writes no report and exits with code 1.
 * **ASCII only.** Every other character is escaped (`ü`), so the report is valid on every console encoding, including a Windows console. Strings are not altered otherwise: control characters are kept but escaped, so printing the report cannot inject terminal sequences, while the values themselves stay intact.
 * **Fields that do not apply are absent, never `null`.**

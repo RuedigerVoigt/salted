@@ -412,6 +412,16 @@ class TestRobustness:
         mode = (tmp_path / 'report.json').stat().st_mode & 0o777
         assert mode == 0o666 & ~umask
 
+    @pytest.mark.skipif(sys.platform == 'win32',
+                        reason='POSIX permissions')
+    def test_owner_only_report_stays_owner_only(self, tmp_path, site):
+        report = tmp_path / 'report.json'
+        report.write_text('previous', encoding='utf-8')
+        os.chmod(report, 0o600)
+        _run(tmp_path, site)
+        assert report.stat().st_mode & 0o777 == 0o600
+        assert report.read_text('utf-8') != 'previous'
+
     def test_run_without_files_still_writes_a_report(self, tmp_path):
         empty = tmp_path / 'empty'
         empty.mkdir()

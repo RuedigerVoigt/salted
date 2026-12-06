@@ -22,11 +22,10 @@ import logging
 import os
 import pathlib
 import sys
-import tempfile
 from collections.abc import Callable
 from typing import Any, Final
 
-from salted import memory_instance
+from salted import atomic_file, memory_instance
 from salted.database_io import MALFORMED_URL_REASON
 
 logger = logging.getLogger(__name__)
@@ -315,7 +314,8 @@ def write_report(report: dict,
 
     A file is written to a temporary file in the same folder and moved into
     place, so a reader never sees a half-written report, and a failure
-    leaves an earlier report untouched.
+    leaves an earlier report untouched. A replaced report keeps its
+    permissions (see atomic_file).
 
     Args:
         report: The report from build_report.
@@ -331,18 +331,12 @@ def write_report(report: dict,
         return
 
     target = pathlib.Path(write_to).resolve()
-    handle, temporary = tempfile.mkstemp(
-        dir=target.parent, prefix=f'.{target.name}.', suffix='.tmp')
+    handle, temporary = atomic_file.create_temporary_sibling(target)
     try:
         with os.fdopen(handle, 'w', encoding='utf-8', newline='\n') as file:
             file.write(text)
             file.flush()
             os.fsync(file.fileno())
-        # mkstemp creates the file readable by its owner only. A report
-        # gets the permissions any other new file would get.
-        umask = os.umask(0)
-        os.umask(umask)
-        os.chmod(temporary, 0o666 & ~umask)
         os.replace(temporary, target)
     except BaseException:
         with contextlib.suppress(OSError):
