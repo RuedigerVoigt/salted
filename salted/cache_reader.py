@@ -13,7 +13,7 @@ import os
 import pathlib
 import sqlite3
 
-from salted import err, memory_instance
+from salted import atomic_file, err, memory_instance
 
 logger = logging.getLogger(__name__)
 
@@ -148,18 +148,20 @@ class CacheReader:
         file paths, link text, and e-mail addresses that are never read from
         disk again, so they are deliberately not persisted.
 
-        The new cache is built in a sibling temporary file and then moved into
-        place with os.replace(), which is atomic on the same filesystem. A
-        crash or exception mid-write therefore leaves any existing cache file
+        The new cache is built in a temporary file next to it (see
+        atomic_file) and then moved into place with os.replace(). A crash or
+        exception mid-write therefore leaves any existing cache file
         untouched rather than destroying it before the replacement is ready.
         """
 
         if not self.cache_file_path:
             return
 
-        tmp_path = self.cache_file_path.with_name(
-            self.cache_file_path.name + '.tmp')
-        tmp_path.unlink(missing_ok=True)
+        handle, tmp_path = atomic_file.create_temporary_sibling(
+            self.cache_file_path)
+        # SQLite opens the file itself and takes the empty file for an
+        # empty database.
+        os.close(handle)
         conn = self.mem_instance.conn
         try:
             conn.execute('ATTACH DATABASE ? AS disk_cache;', [str(tmp_path)])

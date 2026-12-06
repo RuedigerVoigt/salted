@@ -8,8 +8,10 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2025: Released under the Apache License 2.0
 """
 
+import os
 import pathlib
 import sqlite3
+import sys
 import tempfile
 
 import pytest
@@ -420,9 +422,35 @@ class TestOverwriteCacheFile:
             assert urls == ['http://old.com']
 
             # No stray temp file left behind.
-            tmp_path = cache_file.with_name(cache_file.name + '.tmp')
-            assert not tmp_path.exists()
+            assert [p.name for p in pathlib.Path(tmpdir).iterdir()] == [
+                'cache.db']
         mem_inst.tear_down_in_memory_db()
+
+    def test_overwrite_cache_file_keeps_other_tmp_files(self, tmp_path):
+        """A file named like the old fixed temporary file is not deleted."""
+        mem_inst = memory_instance.MemoryInstance()
+        cache_file = tmp_path / 'cache.db'
+        sibling = tmp_path / 'cache.db.tmp'
+        sibling.write_text('not salted\'s', encoding='utf-8')
+        reader = cache_reader.CacheReader(mem_inst, 24, cache_file)
+        reader.overwrite_cache_file()
+        reader.overwrite_cache_file()
+        mem_inst.tear_down_in_memory_db()
+        assert sibling.read_text(encoding='utf-8') == 'not salted\'s'
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            'cache.db', 'cache.db.tmp']
+
+    @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX permissions')
+    def test_overwrite_cache_file_keeps_permissions(self, tmp_path):
+        """An owner-only cache stays owner-only."""
+        mem_inst = memory_instance.MemoryInstance()
+        cache_file = tmp_path / 'cache.db'
+        reader = cache_reader.CacheReader(mem_inst, 24, cache_file)
+        reader.overwrite_cache_file()
+        os.chmod(cache_file, 0o600)
+        reader.overwrite_cache_file()
+        mem_inst.tear_down_in_memory_db()
+        assert cache_file.stat().st_mode & 0o777 == 0o600
 
     def test_overwrite_cache_file_replaces_existing(self):
         """Test overwriting existing cache file"""
