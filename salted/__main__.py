@@ -544,8 +544,9 @@ class Salted:
             suffixes: File suffixes to look for, or None for all supported.
 
         Returns:
-            The files to check. An empty list means there is nothing to do,
-            which the caller reports rather than treating as an error.
+            The files to check. An empty list means there is nothing to do:
+            the reason is logged here, and the caller does not treat it as
+            an error.
 
         Raises:
             err.InvalidSettingError: If a single file was named whose format
@@ -555,8 +556,12 @@ class Salted:
 
         if path.is_dir():
             logger.info('Base folder: %s', path)
-            return filesearch.find_files_by_extensions(
+            found = filesearch.find_files_by_extensions(
                 path, suffixes=suffixes, exclude=excluded_paths)
+            if not found:
+                logger.warning(
+                    'No supported files in this folder or its subfolders.')
+            return found
 
         if path.is_file() and filesearch.is_supported_format(path):
             # A file named directly with -i may be excluded as well. Honor
@@ -565,7 +570,8 @@ class Salted:
             # without supported files.
             if filesearch.is_excluded(path, excluded_paths):
                 logger.warning(
-                    'The file to check (%s) is on the exclusion list.', path)
+                    'The file to check (%s) is on the exclusion list: '
+                    'nothing to check.', path)
                 return []
             return [path]
 
@@ -661,19 +667,9 @@ class Salted:
         display = json_report.PathDisplay(
             str(path if path.is_dir() else path.parent), self.base_url)
 
-        # A single .bib file named with -i is an explicit request for
-        # BibTeX. Reporting "nothing to check" or a file access error would
-        # bury the one thing the user asked for, so this fails loudly and
-        # names the fix. A .bib file merely found while scanning a folder is
-        # handled in InputHandler, which keeps the rest of the run going.
-        if (not parser.PYBTEX_AVAILABLE
-                and path.is_file() and path.suffix.lower() == '.bib'):
-            logger.error(parser.MISSING_PYBTEX_MSG)
-            raise err.MissingOptionalDependencyError(parser.MISSING_PYBTEX_MSG)
-
         # Scan and prune for both directory and single-file modes
         if not files_to_check:
-            logger.warning("No supported files in this folder or its subfolders.")
+            # _select_files has already said why.
             # A tool reading the JSON report gets one in every run that
             # completes, even an empty one.
             if self.report_format == 'json':
@@ -682,6 +678,17 @@ class Salted:
                     {'check_internal_links': self.check_internal_links},
                     self._failure_counts(db))
             return
+
+        # A single .bib file named with -i is an explicit request for
+        # BibTeX. Reporting a file access error would bury the one thing the
+        # user asked for, so this fails loudly and names the fix. It comes
+        # after the check above: an excluded file needs no parser. A .bib
+        # file merely found while scanning a folder is handled in
+        # InputHandler, which keeps the rest of the run going.
+        if (not parser.PYBTEX_AVAILABLE
+                and path.is_file() and path.suffix.lower() == '.bib'):
+            logger.error(parser.MISSING_PYBTEX_MSG)
+            raise err.MissingOptionalDependencyError(parser.MISSING_PYBTEX_MSG)
 
         file_io.scan_files(files_to_check)
         mem_instance.generate_indices()

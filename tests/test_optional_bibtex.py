@@ -8,6 +8,7 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2026: Released under the Apache License 2.0
 """
 
+import json
 import pathlib
 from unittest.mock import AsyncMock, patch
 
@@ -129,6 +130,27 @@ class TestExplicitBibFileWithoutPybtex:
         checker = salted.Salted()
         with pytest.raises(err.MissingOptionalDependencyError):
             checker.check(searchpath=p)
+
+    def test_excluded_bib_file_needs_no_pybtex(self, no_pybtex, tmp_path,
+                                               caplog):
+        """An excluded file is not read, so its parser is not required:
+        the run ends like any other run with nothing to check."""
+        p = tmp_path / 'skip.bib'
+        p.write_text(BIBTEX_EXAMPLE, encoding='utf-8')
+        checker = salted.Salted()
+        checker.exclude_paths = {str(p)}
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.report_format = 'json'
+        checker.write_to = str(tmp_path / 'report.json')
+        checker.check(searchpath=p)
+        report = json.loads((tmp_path / 'report.json').read_text('utf-8'))
+        assert report['findings'] == []
+        assert report['result']['fails_run'] is False
+        messages = [r.getMessage() for r in caplog.records]
+        assert any('on the exclusion list: nothing to check' in m
+                   for m in messages)
+        # Not the folder message, which does not fit a single file.
+        assert not any('No supported files' in m for m in messages)
 
 
 class TestExitCodeWithoutPybtex:
