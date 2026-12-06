@@ -315,7 +315,8 @@ def write_report(report: dict,
     A file is written to a temporary file in the same folder and moved into
     place, so a reader never sees a half-written report, and a failure
     leaves an earlier report untouched. A replaced report keeps its
-    permissions (see atomic_file).
+    group and other permissions; the owner can always read and write it
+    (see atomic_file).
 
     Args:
         report: The report from build_report.
