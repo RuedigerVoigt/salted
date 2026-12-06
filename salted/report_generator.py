@@ -325,134 +325,99 @@ class ReportGenerator:
                            'problem': strip_control_characters(problem)})
         return result
 
-    def generate_error_list(self) -> list | None:
-        """Generate a list of permanent link errors.
+    def _grouped_by_file(self,
+                         count_query: str,
+                         rows_query: str,
+                         count_key: str,
+                         rows_key: str) -> list | None:
+        """Group the findings of one kind by the file they stand in.
+
+        Args:
+            count_query: Selects (filePath, count) for each file, in the
+                order of the report.
+            rows_query: Selects the findings of the file given as its one
+                parameter.
+            count_key: Key under which the count is stored.
+            rows_key: Key under which the findings are stored.
 
         Returns:
-            List of dictionaries containing:
-                - path: File path (rewritten if base_url is set)
-                - num_errors: Number of errors in the file
-                - defects: List of (url, linktext, httpCode) tuples
-            Returns None if no permanent errors were found.
+            One dict per file with the keys 'path', count_key and rows_key,
+            or None if there are no findings.
         """
         cursor = self.db.get_cursor()
-        result = list()
-        cursor.execute(
-            '''SELECT filePath, numErrors
-               FROM v_errorCountByFile
-               ORDER BY numErrors DESC, filePath ASC;''')
-        pages_w_permanent_errors = cursor.fetchall()
-        if not pages_w_permanent_errors:
-            return None
-        for file_path, num_errors in pages_w_permanent_errors:
-            # The url as in the code, not the normalized version used to check.
-            cursor.execute('''
-                SELECT url, linktext, httpCode
-                FROM v_errorsByFile
-                WHERE filePath = ?;''', [file_path])
-            defects = _clean_rows(cursor.fetchall())
-            file_path = self._display_path(file_path)
-            result.append({'path': file_path,
-                           'num_errors': num_errors,
-                           'defects': defects})
-        return result
-
-    def generate_redirect_list(self) -> list | None:
-        """Generate a list of permanent redirects.
-
-        Returns:
-            List of dictionaries containing:
-                - path: File path (rewritten if base_url is set)
-                - num_redirects: Number of redirects in the file
-                - redirects: List of (url, linktext, httpCode) tuples
-            Returns None if no permanent redirects were found.
-        """
-        cursor = self.db.get_cursor()
-        result = list()
-        cursor.execute(
-            '''SELECT filePath, numRedirects
-                FROM v_redirectCountByFile
-                ORDER BY numRedirects DESC, filePath ASC;''')
-        pages_w_redirects = cursor.fetchall()
-        if not pages_w_redirects:
-            return None
-        for file_path, num_redirects in pages_w_redirects:
-            # The url as in the code, not the normalized version used to check.
-            cursor.execute('''
-                SELECT url, linktext, httpCode
-                FROM v_redirectsByFile
-                WHERE filePath = ?;''', [file_path])
-            redirects = _clean_rows(cursor.fetchall())
-            file_path = self._display_path(file_path)
-            result.append({'path': file_path,
-                           'num_redirects': num_redirects,
-                           'redirects': redirects})
-        return result
-
-    def generate_exception_list(self) -> list | None:
-        """Generate a list of exceptions that occurred during link checking.
-
-        Returns:
-            List of dictionaries containing:
-                - path: File path (rewritten if base_url is set)
-                - num_exceptions: Number of exceptions in the file
-                - exceptions: List of (url, linktext, reason) tuples
-            Returns None if no exceptions occurred.
-        """
-        cursor = self.db.get_cursor()
-        result = list()
-        cursor.execute(
-            '''SELECT filePath, numExceptions
-                FROM v_exceptionCountByFile
-                ORDER BY numExceptions DESC, filePath ASC;''')
-        pages_w_exceptions = cursor.fetchall()
-        if not pages_w_exceptions:
-            return None
-        for file_path, num_exceptions in pages_w_exceptions:
-            # The url as in the code, not the normalized version used to check.
-            cursor.execute('''
-                SELECT url, linktext, reason
-                FROM v_exceptionsByFile
-                WHERE filePath = ?;''', [file_path])
-            exceptions = _clean_rows(cursor.fetchall())
-            file_path = self._display_path(file_path)
-            result.append({'path': file_path,
-                           'num_exceptions': num_exceptions,
-                           'exceptions': exceptions})
-        return result
-
-    def generate_internal_link_list(self) -> list | None:
-        """Generate a list of internal link findings grouped by file.
-
-        Returns:
-            List of dictionaries containing:
-                - path: File path (rewritten if base_url is set)
-                - num_findings: Number of findings in the file
-                - findings: List of (url, linktext, reason, isError) tuples
-            Returns None if all internal links were fine.
-        """
-        cursor = self.db.get_cursor()
-        cursor.execute('''
-            SELECT filePath, COUNT(*) AS numFindings
-            FROM internalLinkFindings
-            GROUP BY filePath
-            ORDER BY numFindings DESC, filePath ASC;''')
-        files_w_findings = cursor.fetchall()
-        if not files_w_findings:
+        cursor.execute(count_query)
+        files = cursor.fetchall()
+        if not files:
             return None
         result = []
-        for file_path, num_findings in files_w_findings:
-            cursor.execute('''
-                SELECT url, linktext, reason, isError
-                FROM internalLinkFindings
-                WHERE filePath = ?
-                ORDER BY isError DESC, url ASC;''', [file_path])
-            findings = _clean_rows(cursor.fetchall())
-            file_path = self._display_path(file_path)
-            result.append({'path': file_path,
-                           'num_findings': num_findings,
-                           'findings': findings})
+        for file_path, count in files:
+            cursor.execute(rows_query, [file_path])
+            result.append({'path': self._display_path(file_path),
+                           count_key: count,
+                           rows_key: _clean_rows(cursor.fetchall())})
         return result
+
+    # The error, redirect and exception views show the url as in the
+    # document, not the normalized version used to check it.
+
+    def generate_error_list(self) -> list | None:
+        """Group permanent link errors by file.
+
+        Returns:
+            Dicts with 'path', 'num_errors' and 'defects', a list of
+            (url, linktext, httpCode) tuples, or None if there are none.
+        """
+        return self._grouped_by_file(
+            '''SELECT filePath, numErrors FROM v_errorCountByFile
+               ORDER BY numErrors DESC, filePath ASC;''',
+            '''SELECT url, linktext, httpCode FROM v_errorsByFile
+               WHERE filePath = ?;''',
+            'num_errors', 'defects')
+
+    def generate_redirect_list(self) -> list | None:
+        """Group permanent redirects by file.
+
+        Returns:
+            Dicts with 'path', 'num_redirects' and 'redirects', a list of
+            (url, linktext, httpCode) tuples, or None if there are none.
+        """
+        return self._grouped_by_file(
+            '''SELECT filePath, numRedirects FROM v_redirectCountByFile
+               ORDER BY numRedirects DESC, filePath ASC;''',
+            '''SELECT url, linktext, httpCode FROM v_redirectsByFile
+               WHERE filePath = ?;''',
+            'num_redirects', 'redirects')
+
+    def generate_exception_list(self) -> list | None:
+        """Group the exceptions that occurred during the check by file.
+
+        Returns:
+            Dicts with 'path', 'num_exceptions' and 'exceptions', a list of
+            (url, linktext, reason) tuples, or None if there are none.
+        """
+        return self._grouped_by_file(
+            '''SELECT filePath, numExceptions FROM v_exceptionCountByFile
+               ORDER BY numExceptions DESC, filePath ASC;''',
+            '''SELECT url, linktext, reason FROM v_exceptionsByFile
+               WHERE filePath = ?;''',
+            'num_exceptions', 'exceptions')
+
+    def generate_internal_link_list(self) -> list | None:
+        """Group internal link findings by file, broken links first.
+
+        Returns:
+            Dicts with 'path', 'num_findings' and 'findings', a list of
+            (url, linktext, reason, isError) tuples, or None if all
+            internal links were fine.
+        """
+        return self._grouped_by_file(
+            '''SELECT filePath, COUNT(*) AS numFindings
+               FROM internalLinkFindings GROUP BY filePath
+               ORDER BY numFindings DESC, filePath ASC;''',
+            '''SELECT url, linktext, reason, isError
+               FROM internalLinkFindings WHERE filePath = ?
+               ORDER BY isError DESC, url ASC;''',
+            'num_findings', 'findings')
 
     def generate_mailto_list(self) -> list | None:
         """Generate a list of mailto links found during the scan.
