@@ -655,6 +655,12 @@ class Salted:
 
         files_to_check = self._select_files(path, filesearch, suffixes)
 
+        # How both reports show a stored (absolute) file path: under
+        # base_url when set, otherwise relative to the checked folder (its
+        # parent for a single file).
+        display = json_report.PathDisplay(
+            str(path if path.is_dir() else path.parent), self.base_url)
+
         # A single .bib file named with -i is an explicit request for
         # BibTeX. Reporting "nothing to check" or a file access error would
         # bury the one thing the user asked for, so this fails loudly and
@@ -672,7 +678,7 @@ class Salted:
             # completes, even an empty one.
             if self.report_format == 'json':
                 self._write_json_report(
-                    mem_instance, searchpath, path,
+                    mem_instance, searchpath, display,
                     {'check_internal_links': self.check_internal_links},
                     self._failure_counts(db))
             return
@@ -748,20 +754,13 @@ class Salted:
 
         if self.report_format == 'json':
             self._write_json_report(
-                mem_instance, searchpath, path, statistics, failures)
+                mem_instance, searchpath, display, statistics, failures)
         else:
-            # Base folder used to transform stored (absolute) file paths for
-            # the report: rewritten to base_url when set, otherwise shown
-            # relative to this folder (its parent for a single file).
-            relative_base = path if path.is_dir() else path.parent
-            report_generator.ReportGenerator(mem_instance).generate_report(
-                statistics=statistics,
-                template=report_template,
-                write_to=self.write_to,
-                replace_path_by_url={
-                    'path_to_be_replaced': str(relative_base),
-                    'replace_with_url': self.base_url
-                })
+            report_generator.ReportGenerator(
+                mem_instance, display=display).generate_report(
+                    statistics=statistics,
+                    template=report_template,
+                    write_to=self.write_to)
         # Persist the cache before potentially raising: URLs validated in
         # this run must survive a DeadLinksException, otherwise a failing
         # CI run would recheck everything on the next attempt.
@@ -804,7 +803,7 @@ class Salted:
     def _write_json_report(self,
                            mem_instance: memory_instance.MemoryInstance,
                            searchpath: str | pathlib.Path,
-                           path: pathlib.Path,
+                           display: json_report.PathDisplay,
                            statistics: dict,
                            failures: dict) -> None:
         """Build the JSON report of the run and write it to write_to.
@@ -812,7 +811,7 @@ class Salted:
         Args:
             mem_instance: The in-memory database of the run.
             searchpath: The file or folder to check, as given.
-            path: The same, resolved.
+            display: How file paths are shown in the report.
             statistics: The statistics the text report would show.
             failures: The counts from _failure_counts.
         """
@@ -823,8 +822,7 @@ class Salted:
             statistics=json_report.statistics_from(statistics),
             failure_counts=failures,
             raise_for_dead_links=self.raise_for_dead_links,
-            display=json_report.PathDisplay(
-                str(path if path.is_dir() else path.parent), self.base_url))
+            display=display)
         json_report.write_report(report, self.write_to)
 
     @staticmethod

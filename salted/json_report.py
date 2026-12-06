@@ -69,8 +69,9 @@ class PathDisplay:
 
     Paths are given relative to the checked folder, always with forward
     slashes, so a report reads the same on every operating system. With a
-    base_url, that URL is put in front instead. Unlike the text reports,
-    nothing is stripped: the JSON escapes every control character.
+    base_url, that URL is put in front instead. Used by the text reports as
+    well, which strip control characters from the result; the JSON report
+    needs no stripping, as it escapes every control character.
     """
 
     def __init__(self, base: str, base_url: str | None = None) -> None:

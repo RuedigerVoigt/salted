@@ -26,7 +26,7 @@ class StubUrlCheck:
 captured_stats = {}
 
 
-def capture_report(statistics, template, write_to, replace_path_by_url):
+def capture_report(statistics, template, write_to):
     global captured_stats
     captured_stats = statistics
 

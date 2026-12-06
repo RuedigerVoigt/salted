@@ -389,8 +389,7 @@ def test_statistics_count_targets_served_from_the_cache(mock_head, tmp_path):
 
     runs = []
 
-    def capture_statistics(self, statistics, template, write_to,
-                           replace_path_by_url=None):
+    def capture_statistics(self, statistics, template, write_to):
         runs.append(statistics)
 
     with patch('salted.report_generator.ReportGenerator.generate_report',
@@ -437,8 +436,7 @@ def test_dois_format_checked_and_confirmed_by_doi_org_links(mock_head,
 
     runs = []
 
-    def capture(self, statistics, template, write_to,
-                replace_path_by_url=None):
+    def capture(self, statistics, template, write_to):
         runs.append({
             'statistics': statistics,
             'malformed': self.generate_malformed_doi_list(),
@@ -608,8 +606,7 @@ def test_base_href_makes_internal_links_unverifiable(tmp_path):
 
     runs = []
 
-    def capture(self, statistics, template, write_to,
-                replace_path_by_url=None):
+    def capture(self, statistics, template, write_to):
         runs.append((statistics, self.generate_internal_link_list()))
 
     with patch('salted.report_generator.ReportGenerator.generate_report',
@@ -694,8 +691,7 @@ def test_internal_links_not_checked_when_disabled(tmp_path):
 
     runs = []
 
-    def capture(self, statistics, template, write_to,
-                replace_path_by_url=None):
+    def capture(self, statistics, template, write_to):
         runs.append((statistics, self.generate_internal_link_list()))
 
     with patch('salted.report_generator.ReportGenerator.generate_report',

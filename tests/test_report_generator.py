@@ -18,7 +18,13 @@ from typing import ClassVar
 import pytest
 from jinja2.exceptions import SecurityError
 
-from salted import database_io, err, memory_instance, report_generator
+from salted import (
+    database_io,
+    err,
+    json_report,
+    memory_instance,
+    report_generator,
+)
 
 
 class _FakeTTY(io.StringIO):
@@ -38,7 +44,7 @@ class TestReportGeneratorInitialization:
 
         assert gen.show_redirects is True
         assert gen.show_exceptions is True
-        assert gen.replace_path_by_url is None
+        assert gen.display is None
         mem_inst.tear_down_in_memory_db()
 
     def test_initialization_custom_flags(self):
@@ -55,86 +61,41 @@ class TestReportGeneratorInitialization:
         mem_inst.tear_down_in_memory_db()
 
 
-class TestRewritePath:
-    """Test path rewriting functionality"""
-
-    def test_rewrite_path_success(self):
-        """Test successful path rewriting"""
-        mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local/path',
-            'replace_with_url': 'http://example.com'
-        }
-
-        result = gen.rewrite_path('/local/path/file.html')
-        assert result == 'http://example.com/file.html'
-        mem_inst.tear_down_in_memory_db()
-
-    def test_rewrite_path_no_config_raises(self):
-        """rewrite_path raises when replace_path_by_url is None."""
-        mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-        # replace_path_by_url is None by default
-        with pytest.raises(ValueError, match="No path replacement configured"):
-            gen.rewrite_path('/local/path/file.html')
-        mem_inst.tear_down_in_memory_db()
-
-    def test_rewrite_path_missing_path_to_replace(self):
-        """Test rewrite_path raises error when path_to_be_replaced is missing"""
-        mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': None,
-            'replace_with_url': 'http://example.com'
-        }
-
-        with pytest.raises(ValueError, match="not knowing what"):
-            gen.rewrite_path('/local/path/file.html')
-        mem_inst.tear_down_in_memory_db()
-
-    def test_rewrite_path_missing_replace_with_url(self):
-        """Test rewrite_path raises error when replace_with_url is missing"""
-        mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local/path',
-            'replace_with_url': None
-        }
-
-        with pytest.raises(ValueError, match="not knowing with what"):
-            gen.rewrite_path('/local/path/file.html')
-        mem_inst.tear_down_in_memory_db()
-
-
 class TestDisplayPathRelativeMode:
     """Path display relative to the search root when no base_url is set."""
 
     def test_display_path_relative(self):
-        """With path_to_be_replaced set but no URL, paths are made relative."""
+        """Without a base_url, paths are relative, with forward slashes."""
         mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
         base = pathlib.Path('/local/site')
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': str(base),
-            'replace_with_url': None,
-        }
+        gen = report_generator.ReportGenerator(
+            mem_inst, display=json_report.PathDisplay(str(base)))
         fp = base / 'blog' / 'page.html'
-        assert gen._display_path(str(fp)) == str(pathlib.Path('blog/page.html'))
+        assert gen._display_path(str(fp)) == 'blog/page.html'
         mem_inst.tear_down_in_memory_db()
 
     def test_display_path_url_takes_precedence(self):
         """When a base_url is set, _display_path rewrites to the URL."""
         mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local',
-            'replace_with_url': 'https://example.com',
-        }
+        gen = report_generator.ReportGenerator(
+            mem_inst,
+            display=json_report.PathDisplay('/local', 'https://example.com'))
         assert gen._display_path('/local/page.html') == 'https://example.com/page.html'
+        mem_inst.tear_down_in_memory_db()
+
+    def test_display_path_url_uses_forward_slashes(self):
+        """A file in a subfolder gives a URL with '/', also on Windows.
+
+        The text report used to replace the folder prefix in the path
+        string, which left Windows backslashes in the URL.
+        """
+        mem_inst = memory_instance.MemoryInstance()
+        base = pathlib.Path('/local/site')
+        gen = report_generator.ReportGenerator(
+            mem_inst,
+            display=json_report.PathDisplay(str(base), 'https://example.com'))
+        fp = base / 'blog' / 'page.html'
+        assert gen._display_path(str(fp)) == 'https://example.com/blog/page.html'
         mem_inst.tear_down_in_memory_db()
 
     def test_display_path_no_mapping_unchanged(self):
@@ -148,10 +109,7 @@ class TestDisplayPathRelativeMode:
         """A path not under the base is left untouched (no crash)."""
         mem_inst = memory_instance.MemoryInstance()
         gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': str(pathlib.Path('/local/site')),
-            'replace_with_url': None,
-        }
+        gen.display = json_report.PathDisplay(str(pathlib.Path('/local/site')))
         outside = str(pathlib.Path('/other/place/file.html'))
         assert gen._display_path(outside) == outside
         mem_inst.tear_down_in_memory_db()
@@ -162,10 +120,7 @@ class TestDisplayPathRelativeMode:
         mem_inst.generate_db_views()
         gen = report_generator.ReportGenerator(mem_inst)
         base = pathlib.Path('/local/site')
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': str(base),
-            'replace_with_url': None,
-        }
+        gen.display = json_report.PathDisplay(str(base))
         fp = str(base / 'blog' / 'page.html')
         cursor = mem_inst.get_cursor()
         cursor.execute(
@@ -177,7 +132,7 @@ class TestDisplayPathRelativeMode:
             'INSERT INTO errors VALUES (?, ?)', ['http://example.com/404', 404])
         result = gen.generate_error_list()
         assert result is not None
-        assert result[0]['path'] == str(pathlib.Path('blog/page.html'))
+        assert result[0]['path'] == 'blog/page.html'
         mem_inst.tear_down_in_memory_db()
 
 
@@ -300,17 +255,14 @@ class TestGenerateRedirectList:
         mem_inst.generate_db_views()
         gen = report_generator.ReportGenerator(mem_inst)
 
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': 'test',
-            'replace_with_url': 'http://example.com'
-        }
+        gen.display = json_report.PathDisplay('/local', 'http://example.com')
 
         # Add some links to the queue
         cursor = mem_inst.get_cursor()
         cursor.execute('''
             INSERT INTO queue (filePath, hostname, url, normalizedUrl, linktext)
             VALUES (?, ?, ?, ?, ?)
-        ''', ['test.html', 'example.com', 'http://example.com/old', 'http://example.com/old', 'Link'])
+        ''', ['/local/test.html', 'example.com', 'http://example.com/old', 'http://example.com/old', 'Link'])
 
         # Add a redirect
         cursor.execute('''
@@ -319,7 +271,7 @@ class TestGenerateRedirectList:
 
         result = gen.generate_redirect_list()
         assert result is not None
-        assert result[0]['path'] == 'http://example.com.html'
+        assert result[0]['path'] == 'http://example.com/test.html'
         mem_inst.tear_down_in_memory_db()
 
 
@@ -367,17 +319,14 @@ class TestGenerateExceptionList:
         mem_inst.generate_db_views()
         gen = report_generator.ReportGenerator(mem_inst)
 
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': 'test',
-            'replace_with_url': 'http://example.com'
-        }
+        gen.display = json_report.PathDisplay('/local', 'http://example.com')
 
         # Add some links to the queue
         cursor = mem_inst.get_cursor()
         cursor.execute('''
             INSERT INTO queue (filePath, hostname, url, normalizedUrl, linktext)
             VALUES (?, ?, ?, ?, ?)
-        ''', ['test.html', 'example.com', 'http://example.com/timeout', 'http://example.com/timeout', 'Link'])
+        ''', ['/local/test.html', 'example.com', 'http://example.com/timeout', 'http://example.com/timeout', 'Link'])
 
         # Add an exception
         cursor.execute('''
@@ -386,7 +335,7 @@ class TestGenerateExceptionList:
 
         result = gen.generate_exception_list()
         assert result is not None
-        assert result[0]['path'] == 'http://example.com.html'
+        assert result[0]['path'] == 'http://example.com/test.html'
         mem_inst.tear_down_in_memory_db()
 
 
@@ -399,17 +348,14 @@ class TestGenerateErrorListWithPathRewriting:
         mem_inst.generate_db_views()
         gen = report_generator.ReportGenerator(mem_inst)
 
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': 'test',
-            'replace_with_url': 'http://example.com'
-        }
+        gen.display = json_report.PathDisplay('/local', 'http://example.com')
 
         # Add some links to the queue
         cursor = mem_inst.get_cursor()
         cursor.execute('''
             INSERT INTO queue (filePath, hostname, url, normalizedUrl, linktext)
             VALUES (?, ?, ?, ?, ?)
-        ''', ['test.html', 'example.com', 'http://example.com/404', 'http://example.com/404', 'Link'])
+        ''', ['/local/test.html', 'example.com', 'http://example.com/404', 'http://example.com/404', 'Link'])
 
         # Add an error
         cursor.execute('''
@@ -418,7 +364,7 @@ class TestGenerateErrorListWithPathRewriting:
 
         result = gen.generate_error_list()
         assert result is not None
-        assert result[0]['path'] == 'http://example.com.html'
+        assert result[0]['path'] == 'http://example.com/test.html'
         mem_inst.tear_down_in_memory_db()
 
 
@@ -426,13 +372,10 @@ class TestGenerateMailtoList:
     """Test generate_mailto_list with path rewriting."""
 
     def test_generate_mailto_list_with_path_rewriting(self):
-        """generate_mailto_list rewrites file paths when replace_path_by_url is set."""
+        """generate_mailto_list rewrites file paths when a base_url is set."""
         mem_inst = memory_instance.MemoryInstance()
         gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local',
-            'replace_with_url': 'https://example.com',
-        }
+        gen.display = json_report.PathDisplay('/local', 'https://example.com')
         cursor = mem_inst.get_cursor()
         cursor.execute(
             'INSERT INTO mailtoLinks VALUES (?, ?, ?, ?)',
@@ -484,10 +427,7 @@ class TestGenerateMalformedDoiList:
         mem_inst = memory_instance.MemoryInstance()
         self._add(mem_inst.get_cursor(), '/local/refs.bib', 'bad', 'X', 0)
         gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local',
-            'replace_with_url': 'https://example.com',
-        }
+        gen.display = json_report.PathDisplay('/local', 'https://example.com')
         result = gen.generate_malformed_doi_list()
         assert result[0]['path'] == 'https://example.com/refs.bib'
         mem_inst.tear_down_in_memory_db()
@@ -574,16 +514,13 @@ class TestGenerateInternalLinkList:
         mem_inst.tear_down_in_memory_db()
 
     def test_path_rewriting_applied(self):
-        """File paths are rewritten when replace_path_by_url is set."""
+        """File paths are rewritten when a base_url is set."""
         mem_inst = memory_instance.MemoryInstance()
         cursor = mem_inst.get_cursor()
         self._log(cursor, '/local/index.html', 'gone.html', 'x',
                   'target file does not exist', 1)
         gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {
-            'path_to_be_replaced': '/local',
-            'replace_with_url': 'https://example.com',
-        }
+        gen.display = json_report.PathDisplay('/local', 'https://example.com')
         result = gen.generate_internal_link_list()
         assert result[0]['path'] == 'https://example.com/index.html'
         mem_inst.tear_down_in_memory_db()
@@ -626,7 +563,7 @@ class TestReportSanitizing:
                                 'num_internal_checked': len(findings),
                                 'num_internal_fine': 0},
                     template={'searchpath': None, 'name': template_name},
-                    write_to='cli', replace_path_by_url=None)
+                    write_to='cli')
         finally:
             mem.tear_down_in_memory_db()
         return buf.getvalue()
@@ -754,8 +691,7 @@ class TestTemplateSecurity:
             gen.generate_report(
                 statistics={'num_links': 1},
                 template={'searchpath': str(template_dir), 'name': name},
-                write_to='cli',
-                replace_path_by_url={'replace_with_url': None})
+                write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
 
@@ -823,8 +759,7 @@ class TestTemplateSecurity:
                             'check_internal_links': False,
                             'num_internal_checked': 0, 'num_internal_fine': 0},
                 template={'searchpath': None, 'name': builtin},
-                write_to='cli',
-                replace_path_by_url={'replace_with_url': None})
+                write_to='cli')
         mem_inst.tear_down_in_memory_db()
 
 
@@ -849,8 +784,7 @@ class TestGenerateReport:
                 'searchpath': str(template_dir),
                 'name': 'custom.jinja'
             },
-            write_to='cli',
-            replace_path_by_url={'replace_with_url': None}
+            write_to='cli'
         )
         mem_inst.tear_down_in_memory_db()
 
@@ -877,8 +811,7 @@ class TestGenerateReport:
                 'num_confirmed_dois': 0,
             },
             template={'name': 'default.cli.jinja'},
-            write_to=str(output_file),
-            replace_path_by_url={'replace_with_url': None}
+            write_to=str(output_file)
         )
 
         # Verify file was created
@@ -901,8 +834,7 @@ class TestGenerateReport:
                 gen.generate_report(
                     statistics=dict(_FULL_STATISTICS),
                     template={'name': 'default.cli.jinja'},
-                    write_to=str(tmp_path),
-                    replace_path_by_url={'replace_with_url': None})
+                    write_to=str(tmp_path))
         assert 'Exception while writing to file' in caplog.text
         mem_inst.tear_down_in_memory_db()
 
@@ -1038,8 +970,7 @@ class TestOsc8InGeneratedReport:
         gen.generate_report(
             statistics=self.STATS,
             template={'name': 'default.cli.jinja'},
-            write_to='cli',
-            replace_path_by_url={'replace_with_url': None})
+            write_to='cli')
         out = capsys.readouterr().out
         assert f'\x1b]8;;{self.URL}\x1b\\' in out
         mem_inst.tear_down_in_memory_db()
@@ -1051,8 +982,7 @@ class TestOsc8InGeneratedReport:
         gen.generate_report(
             statistics=self.STATS,
             template={'name': 'default.cli.jinja'},
-            write_to='cli',
-            replace_path_by_url={'replace_with_url': None})
+            write_to='cli')
         out = capsys.readouterr().out
         assert '\x1b' not in out
         assert self.URL in out
@@ -1068,8 +998,7 @@ class TestOsc8InGeneratedReport:
         gen.generate_report(
             statistics=self.STATS,
             template={'name': 'default.cli.jinja'},
-            write_to=str(output_file),
-            replace_path_by_url={'replace_with_url': None})
+            write_to=str(output_file))
         content = output_file.read_text(encoding='utf-8')
         assert '\x1b' not in content
         assert self.URL in content
@@ -1084,8 +1013,7 @@ class TestOsc8InGeneratedReport:
         gen.generate_report(
             statistics=self.STATS,
             template={'name': 'default.md.jinja'},
-            write_to='cli',
-            replace_path_by_url={'replace_with_url': None})
+            write_to='cli')
         assert '\x1b' not in capsys.readouterr().out
         mem_inst.tear_down_in_memory_db()
 
@@ -1178,8 +1106,7 @@ class TestEncodableForStdout:
             gen.generate_report(
                 statistics=dict(_FULL_STATISTICS),
                 template={'name': 'default.cli.jinja'},
-                write_to='cli',
-                replace_path_by_url={'replace_with_url': None})
+                write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
         assert 'RESULTS' in narrow.getvalue()
@@ -1227,8 +1154,7 @@ class TestCustomTemplateNamedLikeBuiltin:
                 gen.generate_report(
                     statistics=dict(_FULL_STATISTICS, num_links=7),
                     template={'searchpath': str(template_dir), 'name': name},
-                    write_to='cli',
-                    replace_path_by_url={'replace_with_url': None})
+                    write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
         return buf.getvalue()
@@ -1280,8 +1206,7 @@ class TestCustomTemplateNamedLikeBuiltin:
                     statistics=dict(_FULL_STATISTICS),
                     template={'searchpath': str(empty),
                               'name': 'default.cli.jinja'},
-                    write_to='cli',
-                    replace_path_by_url={'replace_with_url': None})
+                    write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
         assert 'RESULTS' in buf.getvalue()
@@ -1311,8 +1236,7 @@ class TestStatisticsSummary:
                 gen.generate_report(
                     statistics=dict(_FULL_STATISTICS, **stats),
                     template={'name': name},
-                    write_to='cli',
-                    replace_path_by_url={'replace_with_url': None})
+                    write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
         return buf.getvalue()
@@ -1366,8 +1290,7 @@ class TestDoiSections:
                 gen.generate_report(
                     statistics=dict(_FULL_STATISTICS, **stats),
                     template={'name': name},
-                    write_to='cli',
-                    replace_path_by_url={'replace_with_url': None})
+                    write_to='cli')
         finally:
             mem_inst.tear_down_in_memory_db()
         return buf.getvalue()
@@ -1391,18 +1314,6 @@ class TestDoiSections:
         assert 'confirmed' not in out
 
 
-class TestDisplayPathWithoutBase:
-    """A path mapping without a base folder leaves paths unchanged."""
-
-    def test_path_is_left_as_is(self):
-        mem_inst = memory_instance.MemoryInstance()
-        gen = report_generator.ReportGenerator(mem_inst)
-        gen.replace_path_by_url = {'path_to_be_replaced': '',
-                                   'replace_with_url': None}
-        assert gen._display_path('/local/a.html') == '/local/a.html'
-        mem_inst.tear_down_in_memory_db()
-
-
 class TestHiddenSections:
     """show_redirects / show_exceptions switch those sections off."""
 
@@ -1424,8 +1335,7 @@ class TestHiddenSections:
             gen.generate_report(
                 statistics=dict(_FULL_STATISTICS),
                 template={'name': 'default.cli.jinja'},
-                write_to='cli',
-                replace_path_by_url={'replace_with_url': None})
+                write_to='cli')
         mem_inst.tear_down_in_memory_db()
         out = buf.getvalue()
         assert 'moved.example' not in out

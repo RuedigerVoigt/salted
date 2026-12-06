@@ -11,6 +11,7 @@ import logging
 import os
 import pathlib
 import sys
+from collections.abc import Callable
 from typing import Final
 
 from jinja2 import (
@@ -271,74 +272,38 @@ class ReportGenerator:
     def __init__(self,
                  mem_instance: memory_instance.MemoryInstance,
                  show_redirects: bool = True,
-                 show_exceptions: bool = True):
+                 show_exceptions: bool = True,
+                 display: Callable[[str], str] | None = None):
         """Initialize the ReportGenerator.
 
         Args:
             mem_instance: In-memory database instance containing check results.
             show_redirects: If True, include permanent redirects in reports.
             show_exceptions: If True, include network exceptions in reports.
+            display: Turns a stored file path into the form the report
+                shows, usually a json_report.PathDisplay (relative to the
+                checked folder, or under base_url). If None, paths are
+                shown as stored.
         """
         self.db = mem_instance
         self.show_redirects = show_redirects
         self.show_exceptions = show_exceptions
-        self.replace_path_by_url: dict | None = None
-
-    def rewrite_path(self,
-                     path_to_rewrite: str) -> str:
-        """Rewrite a file path by replacing it with the base URL.
-
-        Args:
-            path_to_rewrite: The file path to rewrite.
-
-        Returns:
-            The path with the folder path replaced by the base URL.
-
-        Raises:
-            ValueError: If path_to_be_replaced or replace_with_url is not set.
-        """
-        if not self.replace_path_by_url:
-            raise ValueError('No path replacement configured.')
-        if not self.replace_path_by_url.get('path_to_be_replaced'):
-            raise ValueError('Cannot replace in URL not knowing what.')
-        if not self.replace_path_by_url.get('replace_with_url'):
-            raise ValueError('Cannot replace in URL not knowing with what.')
-
-        return path_to_rewrite.replace(
-            self.replace_path_by_url['path_to_be_replaced'],
-            self.replace_path_by_url['replace_with_url'],
-            1)
+        self.display = display
 
     def _display_path(self, file_path: str) -> str:
         """Transform a stored (absolute) file path for display in the report.
-
-        The mode is decided by ``self.replace_path_by_url``:
-
-        - base_url set   → rewrite the search-root prefix to that URL.
-        - base_url unset → show the path relative to the search root.
-        - no mapping     → return the path unchanged.
 
         Args:
             file_path: The file path as stored in the database.
 
         Returns:
-            The path rewritten to a URL, made relative, or left unchanged.
-            Control characters are stripped: a file name can contain them
-            on most filesystems, and the report is printed to a terminal.
+            The path as self.display gives it. Control characters are
+            stripped: a file name can contain them on most filesystems, and
+            the report is printed to a terminal.
         """
-        if not self.replace_path_by_url:
-            return strip_control_characters(file_path)
-        if self.replace_path_by_url.get('replace_with_url'):
-            return strip_control_characters(self.rewrite_path(file_path))
-        base = self.replace_path_by_url.get('path_to_be_replaced')
-        if not base:
-            return strip_control_characters(file_path)
-        try:
-            return strip_control_characters(
-                str(pathlib.Path(file_path).relative_to(base)))
-        except ValueError:
-            # file_path is not under base (unexpected) — leave it untouched.
-            return strip_control_characters(file_path)
+        if self.display:
+            file_path = self.display(file_path)
+        return strip_control_characters(file_path)
 
     def generate_access_error_list(self) -> list | None:
         """Generate a list of file access errors.
@@ -629,9 +594,7 @@ class ReportGenerator:
     def generate_report(self,
                         statistics: dict,
                         template: dict,
-                        write_to: str | pathlib.Path,
-                        replace_path_by_url: dict | None = None
-                        ) -> None:
+                        write_to: str | pathlib.Path) -> None:
         """Generate and output the final report.
 
         Renders a Jinja2 template with link checking results and either
@@ -641,20 +604,10 @@ class ReportGenerator:
             statistics: Dictionary containing statistics about the check.
             template: Dictionary with 'name' and optionally 'searchpath' keys.
             write_to: Output destination - 'cli' for stdout or a file path.
-            replace_path_by_url: Optional dictionary with 'path_to_be_replaced'
-                and 'replace_with_url' keys for path rewriting.
 
         Raises:
             Exception: If writing to file fails.
         """
-        # Keep the path mapping whenever a base path is provided: with a
-        # base_url it rewrites paths to URLs, without one it shows paths
-        # relative to that base. Drop it entirely if no base path is given.
-        if replace_path_by_url and replace_path_by_url.get('path_to_be_replaced'):
-            self.replace_path_by_url = replace_path_by_url
-        else:
-            self.replace_path_by_url = None
-
         access_errors = self.generate_access_error_list()
         mailto_links = self.generate_mailto_list()
         malformed_dois = self.generate_malformed_doi_list()
