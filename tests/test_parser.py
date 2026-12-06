@@ -238,8 +238,10 @@ class TestMarkdownLinkedImages:
             return time.perf_counter() - start
 
         measure(100)
-        small = measure(2000)
-        large = measure(4000)
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(2000) for _ in range(5))
+        large = min(measure(4000) for _ in range(5))
 
         assert large < 2, f"parsing took {large:.1f}s"
         assert large < small * 3 + 0.05, (
@@ -350,8 +352,10 @@ class TestMarkdownDestinationDecoding:
             return time.perf_counter() - start
 
         measure(1000)
-        small = measure(50000)
-        large = measure(100000)
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(50000) for _ in range(5))
+        large = min(measure(100000) for _ in range(5))
 
         assert large < 2, f"parsing took {large:.1f}s"
         assert large < small * 3 + 0.05, (
@@ -460,8 +464,10 @@ class TestMarkdownBareUrls:
             return time.perf_counter() - start
 
         measure(1000)
-        small = measure(50000)
-        large = measure(100000)
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(50000) for _ in range(5))
+        large = min(measure(100000) for _ in range(5))
 
         assert large < 2, f"trimming took {large:.1f}s"
         assert large < small * 3 + 0.05, (
@@ -516,8 +522,10 @@ class TestMarkdownRawHtml:
             return time.perf_counter() - start
 
         measure(1000)
-        small = measure(50000)
-        large = measure(100000)
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(50000) for _ in range(5))
+        large = min(measure(100000) for _ in range(5))
 
         assert large < 2, f"parsing took {large:.1f}s"
         assert large < small * 3 + 0.05, (
@@ -625,8 +633,10 @@ class TestMarkdownCode:
             return time.perf_counter() - start
 
         measure(100)
-        small = measure(400)
-        large = measure(800)   # about 4x the input of small
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(400) for _ in range(5))
+        large = min(measure(800) for _ in range(5))   # about 4x the input
 
         assert large < 2, f"parsing took {large:.1f}s"
         # Linear would be ~4x, quadratic ~16x.
@@ -694,8 +704,10 @@ class TestMarkdownHtmlComments:
             return time.perf_counter() - start
 
         measure(100)
-        small = measure(400)
-        large = measure(800)   # about 4x the input of small
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(400) for _ in range(5))
+        large = min(measure(800) for _ in range(5))   # about 4x the input
 
         assert large < 2, f"parsing took {large:.1f}s"
         assert large < small * 8 + 0.05, (
@@ -821,8 +833,10 @@ class TestTexParsing:
 
         # Warm up so the first call does not carry one-off costs.
         measure(1000)
-        small = measure(20000)   # 120 KB
-        large = measure(40000)   # 240 KB
+        # The fastest of several runs: one slow sample (a GC pause, a busy
+        # CI runner) must not fail the test, a real slowdown hits them all.
+        small = min(measure(20000) for _ in range(5))   # 120 KB
+        large = min(measure(40000) for _ in range(5))   # 240 KB
 
         assert large < 2, f"parsing 240 KB took {large:.1f}s"
         # Linear would be ~2x, the old quadratic pattern ~4x. Allow ample
