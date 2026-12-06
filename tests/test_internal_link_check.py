@@ -278,6 +278,28 @@ class TestFragments:
         # Browsers scroll to the top for '#top' even without an anchor.
         assert checker.check_link(site / 'index.html', '#top') is None
 
+    @pytest.mark.parametrize('href', ['#TOP', '#Top', '#%74op', '#%54OP',
+                                      'blog/post.html#TOP'])
+    def test_hash_top_in_any_case_and_encoding(self, site, checker, href):
+        # The HTML standard compares the decoded fragment with 'top'
+        # ASCII case-insensitively.
+        assert checker.check_link(site / 'index.html', href) is None
+
+    @pytest.mark.parametrize('href', ['#topx', '#to', '#top%20'])
+    def test_almost_top_is_still_checked(self, site, checker, href):
+        _reason, is_error = checker.check_link(site / 'index.html', href)
+        assert is_error == 1
+
+    def test_fragment_matching_a_literal_percent_id(self, site, checker):
+        # Browsers try the fragment as written before decoding it.
+        (site / 'pct.html').write_text('<p id="a%20b">x</p>', encoding='utf-8')
+        assert checker.check_link(site / 'index.html', 'pct.html#a%20b') is None
+
+    def test_fragment_matching_a_decoded_id(self, site, checker):
+        (site / 'space.html').write_text('<p id="a b">x</p>', encoding='utf-8')
+        assert checker.check_link(
+            site / 'index.html', 'space.html#a%20b') is None
+
     def test_fragment_on_non_html_target_not_verified(self, site, checker):
         # Cannot verify anchors in CSS — not an error.
         assert checker.check_link(site / 'index.html', 'style.css#foo') is None

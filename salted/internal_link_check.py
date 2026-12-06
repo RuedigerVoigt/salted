@@ -244,9 +244,13 @@ class InternalLinkCheck:
             # A bare '#' (or fragment-only link on the file itself) always
             # "works" in a browser.
             return None
-        # Browsers scroll to the top for '#top' even without a matching
-        # element (HTML spec fallback).
-        if fragment == 'top':
+        # As browsers resolve a fragment (HTML standard, "find a potential
+        # indicated element"): an anchor matching the fragment as written,
+        # then one matching it percent-decoded, and failing both the top of
+        # the page if the decoded fragment is 'top' in any ASCII case (no
+        # other character lowercases to t, o or p).
+        decoded = urllib.parse.unquote(fragment)
+        if decoded.lower() == 'top':
             return None
         if target.suffix.lower() not in ('.htm', '.html'):
             return None
@@ -254,7 +258,7 @@ class InternalLinkCheck:
         if anchors is None:
             return (f"fragment '#{fragment}' not verifiable "
                     '(target could not be parsed)', 0)
-        if urllib.parse.unquote(fragment) in anchors:
+        if fragment in anchors or decoded in anchors:
             return None
         return (f"fragment '#{fragment}' not found in target", 1)
 
