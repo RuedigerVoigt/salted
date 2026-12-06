@@ -34,7 +34,7 @@ def no_pybtex(monkeypatch):
 
 def _handler():
     mem_inst = memory_instance.MemoryInstance()
-    db = database_io.DatabaseIO(mem_inst, None, quiet=True)
+    db = database_io.DatabaseIO(mem_inst, quiet=True)
     return mem_inst, input_handler.InputHandler(db, quiet=True)
 
 

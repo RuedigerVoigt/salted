@@ -68,7 +68,7 @@ class TestUppercaseFileExtensions:
             (tmp_path / name).write_text(body, encoding='utf-8')
 
         mem = memory_instance.MemoryInstance()
-        db = database_io.DatabaseIO(mem, None, quiet=True)
+        db = database_io.DatabaseIO(mem, quiet=True)
         handler = InputHandler(db, quiet=True)
         try:
             handler.scan_files(

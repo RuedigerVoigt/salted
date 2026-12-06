@@ -9,7 +9,6 @@ Released under the Apache License 2.0
 """
 
 import logging
-import pathlib
 import sys
 
 from salted import doi_format, memory_instance
@@ -30,20 +29,15 @@ class DatabaseIO:
 
     def __init__(self,
                  mem_instance: memory_instance.MemoryInstance,
-                 cache_file: pathlib.Path | str | None = None,
                  quiet: bool = False):
         """Initialize the database I/O handler.
 
         Args:
             mem_instance: In-memory database instance for storing results.
-            cache_file: Path to the cache file on disk. If None, no cache is used.
             quiet: If True, suppress progress messages.
         """
         self.cursor = mem_instance.get_cursor()
         self.quiet = quiet
-        self.cache_file_path = None
-        if cache_file:
-            self.cache_file_path = pathlib.Path(cache_file).resolve()
 
     def save_found_links(self,
                          links_found: list) -> None:

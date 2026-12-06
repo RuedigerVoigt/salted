@@ -8,38 +8,18 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2025: Released under the Apache License 2.0
 """
 
-import pathlib
-
 from salted import database_io, memory_instance
 
 
 class TestDatabaseIOInitialization:
     """Test DatabaseIO initialization"""
 
-    def test_initialization_without_cache_file(self):
-        """Test initialization without cache file"""
+    def test_initialization(self):
+        """Test initialization"""
         mem_inst = memory_instance.MemoryInstance()
         db_io = database_io.DatabaseIO(mem_inst)
         assert db_io.cursor is not None
-        assert db_io.cache_file_path is None
-        mem_inst.tear_down_in_memory_db()
-
-    def test_initialization_with_cache_file(self):
-        """Test initialization with cache file path"""
-        mem_inst = memory_instance.MemoryInstance()
-        cache_path = pathlib.Path("test_cache.sqlite")
-        db_io = database_io.DatabaseIO(mem_inst, cache_file=cache_path)
-        assert db_io.cursor is not None
-        assert db_io.cache_file_path == cache_path.resolve()
-        mem_inst.tear_down_in_memory_db()
-
-    def test_initialization_with_cache_file_as_string(self):
-        """Test initialization with cache file as string"""
-        mem_inst = memory_instance.MemoryInstance()
-        cache_path = "test_cache.sqlite"
-        db_io = database_io.DatabaseIO(mem_inst, cache_file=cache_path)
-        assert db_io.cursor is not None
-        assert db_io.cache_file_path == pathlib.Path(cache_path).resolve()
+        assert db_io.quiet is False
         mem_inst.tear_down_in_memory_db()
 
 

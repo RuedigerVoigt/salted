@@ -603,7 +603,7 @@ class Salted:
             raise err.SearchpathNotFoundError(
                 f"File or folder to check ({path}) does not exist.")
 
-        db = database_io.DatabaseIO(mem_instance, self.cache_file, quiet=self.quiet)
+        db = database_io.DatabaseIO(mem_instance, quiet=self.quiet)
 
         # Validates the cache file path on creation.
         cache_handler = cache_reader.CacheReader(
