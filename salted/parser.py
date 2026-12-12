@@ -304,6 +304,10 @@ _MD_ESCAPE_OR_REFERENCE: Final = re.compile(
 # Whitespace and control characters, which a decoded reference can produce.
 _MD_UNSAFE_IN_URL: Final = re.compile(r'[\x00-\x20\x7f-\x9f]')
 
+# What a browser removes from both ends of a URL before parsing it (URL
+# Standard: "C0 control or space", U+0000 to U+0020).
+_C0_CONTROL_OR_SPACE: Final = ''.join(chr(code) for code in range(0x21))
+
 
 def _decode_reference(reference: str) -> str:
     """Decode a character reference such as '&amp;' or '&#x41;'.
@@ -474,7 +478,12 @@ class Parser:
         matches = []
         soup = BeautifulSoup(file_content, _BS_PARSER)
         for link in soup.find_all('a'):
-            href = link.get('href')
+            # A browser ignores spaces and control characters around the
+            # URL: href="#intro " opens #intro. Taken as written, the
+            # space made such a link fail as broken. Inside the URL they
+            # stay, and so does an encoded space (%20).
+            raw = link.get('href')
+            href = str(raw).strip(_C0_CONTROL_OR_SPACE) if raw else ''
             if href:
                 matches.append([href, link.text])
         return matches

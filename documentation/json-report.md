@@ -90,7 +90,7 @@ Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_li
 
 * **Markdown** link targets (`[text](…)` and `[label]: …`): backslash escapes and character references are decoded (`a\(b\)` becomes `a(b)`, `&amp;` becomes `&`), then whitespace and control characters are percent-encoded (`<…/a b>` becomes `…/a%20b`), as a renderer writes the link.
 * **Markdown** bare `www.` links get `http://` in front, as GitHub renders them; their `link_text` is the link as written. An email autolink `<user@example.com>` is listed with the mailto links as `mailto:user@example.com`.
-* **HTML**, also HTML written into Markdown: character references in the attribute are decoded (`&amp;` becomes `&`), as a browser reads it.
+* **HTML**, also HTML written into Markdown: character references in the attribute are decoded (`&amp;` becomes `&`), and spaces and control characters around it are removed (`href="#intro "` becomes `#intro`), as a browser reads it.
 * **TeX** links are taken as written, **BibTeX** `url` fields as pybtex reads them.
 
 A tool that fixes a link should therefore search the file for `url` and, where that finds nothing, for the spellings these rules turn into it. The text as written and its line number are planned as additional fields in a later schema version. `normalized_url` is the form salted requested.

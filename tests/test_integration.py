@@ -778,6 +778,31 @@ def test_link_into_an_excluded_file_is_still_verified(
     mock_head.assert_not_called()
 
 
+@pytest.mark.parametrize('href, fails', [
+    ('#intro ', False),
+    ('drafts/page.html ', False),
+    (' drafts/page.html#top', False),
+    ('#intro%20', True),
+])
+def test_spaces_around_an_href_are_ignored_as_by_a_browser(
+        tmp_path, monkeypatch, href, fails):
+    """href="#intro " works in a browser and failed the run."""
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "site"
+    (site / "drafts").mkdir(parents=True)
+    (site / "index.html").write_text(
+        f'<a href="{href}">x</a><h1 id="intro">I</h1>', encoding='utf-8')
+    (site / "drafts" / "page.html").write_text('<p>x</p>', encoding='utf-8')
+    checker = salted.Salted()
+    checker.cache_file = tmp_path / "cache.sqlite3"
+    checker.raise_for_dead_links = True
+    if fails:
+        with pytest.raises(err.DeadLinksException):
+            checker.check(searchpath=site)
+    else:
+        checker.check(searchpath=site)
+
+
 def test_base_href_makes_internal_links_unverifiable(tmp_path):
     """<base href> is not supported yet: no false failure, no false pass.
 

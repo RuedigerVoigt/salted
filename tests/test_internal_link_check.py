@@ -8,11 +8,12 @@ containment is about actual filesystem path resolution.
 """
 
 import pathlib
+import sys
 
 import pytest
 
 import salted
-from salted import database_io, memory_instance, parameter_rules
+from salted import database_io, internal_link_check, memory_instance, parameter_rules
 from salted.input_handler import InputHandler
 from salted.internal_link_check import InternalLinkCheck
 
@@ -131,6 +132,40 @@ class TestResolution:
         _reason, is_error = checker.check_link(site / 'index.html',
                                                'doc;v2.html')
         assert is_error == 1
+
+    @pytest.mark.parametrize('link', [
+        'style.css.', 'style.css%20', 'blog./post.html', 'blog%20/post.html',
+        'blog/post.html...', 'style.css.#x'])
+    def test_name_ending_in_dot_or_space_fails_on_windows(
+            self, site, checker, monkeypatch, link):
+        """Windows finds style.css for 'style.css.'; a web server does not."""
+        monkeypatch.setattr(internal_link_check, '_WINDOWS', True)
+        reason, is_error = checker.check_link(site / 'index.html', link)
+        assert is_error == 1
+        assert 'ends in a dot or a space' in reason
+
+    @pytest.mark.parametrize('link', [
+        './style.css', 'blog/../style.css', 'blog/./post.html'])
+    def test_dot_steps_are_no_names(self, site, checker, monkeypatch, link):
+        monkeypatch.setattr(internal_link_check, '_WINDOWS', True)
+        assert checker.check_link(site / 'index.html', link) is None
+
+    def test_outside_the_jail_stays_unverifiable(self, site, checker,
+                                                 monkeypatch):
+        """The jail verdict comes first: nothing outside is judged."""
+        monkeypatch.setattr(internal_link_check, '_WINDOWS', True)
+        _reason, is_error = checker.check_link(
+            site / 'index.html', '../secret.txt.')
+        assert is_error == 0
+
+    @pytest.mark.skipif(sys.platform == 'win32',
+                        reason='Windows drops the trailing space itself')
+    def test_other_systems_look_up_the_name_as_written(
+            self, site, checker, monkeypatch):
+        """A file may really be called 'odd.' there; then the link works."""
+        monkeypatch.setattr(internal_link_check, '_WINDOWS', False)
+        assert checker.check_link(site / 'index.html', 'style.css%20') == (
+            'target file does not exist', 1)
 
     def test_counters(self, site, checker):
         checker.check_link(site / 'index.html', 'style.css')

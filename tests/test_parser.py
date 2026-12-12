@@ -42,6 +42,31 @@ class TestHtmlParsing:
         links = parser.extract_links_from_html(html)
         assert links == []
 
+    @pytest.mark.parametrize('written, read', [
+        ('#intro ', '#intro'),
+        (' #intro', '#intro'),
+        ('drafts/page.html ', 'drafts/page.html'),
+        ('https://example.com/a&#9;&#10;', 'https://example.com/a'),
+        ('&#10;page.html&#13;', 'page.html'),
+        ('\x01page.html\x1f ', 'page.html'),
+        # Only the ends: inside the URL it stays, encoded or not.
+        ('#intro%20', '#intro%20'),
+        ('my page.html', 'my page.html'),
+    ])
+    def test_spaces_and_controls_around_href_are_removed(self, written, read):
+        """As a browser does before it parses the URL (URL Standard)."""
+        html = f'<a href="{written}">x</a>'
+        assert Parser.extract_links_from_html(html) == [[read, 'x']]
+
+    def test_href_of_only_spaces_is_skipped(self):
+        """Like an empty href: it refers to the document itself."""
+        assert Parser.extract_links_from_html('<a href="  \t">x</a>') == []
+
+    def test_non_breaking_space_is_kept(self):
+        """U+00A0 is no C0 control or space, so a browser keeps it."""
+        html = '<a href="#intro\u00a0">x</a>'
+        assert Parser.extract_links_from_html(html) == [['#intro\u00a0', 'x']]
+
     def test_extract_links_from_html_uppercase_tags(self):
         """Uppercase <A HREF=...> tags (e.g. Chrome bookmark exports) are matched."""
         parser = Parser()

@@ -9,6 +9,7 @@ Released under the Apache License 2.0
 """
 
 import logging
+import os
 import pathlib
 import urllib.parse
 from collections import Counter
@@ -18,6 +19,20 @@ from bs4 import BeautifulSoup  # type: ignore
 from salted.parser import _BS_PARSER
 
 logger = logging.getLogger(__name__)
+
+# Windows drops a dot or space at the end of a file or folder name when it
+# looks one up, so 'page.html.' finds page.html. A web server does not.
+_WINDOWS = os.name == 'nt'
+
+
+def _name_ends_in_dot_or_space(path_part: str) -> bool:
+    """Tell whether a segment of the link path ends in a dot or a space.
+
+    '.' and '..' are path steps, not names, and do not count.
+    """
+    return any(segment.endswith(('.', ' '))
+               for segment in path_part.split('/')
+               if segment not in ('.', '..'))
 
 
 class InternalLinkCheck:
@@ -144,6 +159,14 @@ class InternalLinkCheck:
         resolved = self._resolve_in_jail(source_file, path_part)
         if isinstance(resolved, tuple):
             return resolved
+        # On Windows 'page.html.' and 'page.html%20' would be looked up as
+        # page.html and pass, while a web server answers 404. No file
+        # there can have such a name, so the link cannot match one. Other
+        # systems keep the name as written, so the lookup below is right.
+        if _WINDOWS and _name_ends_in_dot_or_space(path_part):
+            return ('target does not exist: a name ends in a dot or a '
+                    'space, which Windows ignores but a web server does not',
+                    1)
         return self._check_target(resolved, path_part, parsed.fragment)
 
     def _resolve_in_jail(self,
