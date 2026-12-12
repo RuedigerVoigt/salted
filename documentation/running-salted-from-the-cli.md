@@ -100,7 +100,7 @@ Progress messages go to stderr, so stdout carries nothing but the JSON. The sche
 
 ## Excluding files and folders
 
-`-i` / `--searchpath` narrows the check to one folder, but it cannot carve anything out of it. Use `--exclude_paths` for that — an excluded file is never read, and an excluded folder is skipped together with everything below it:
+`-i` / `--searchpath` narrows the check to one folder, but it cannot carve anything out of it. Use `--exclude_paths` for that — an excluded file is not scanned, so the links in it are not checked, and an excluded folder is skipped together with everything below it (salted does not even walk into it). A link from a checked file *into* an excluded file is still verified, including its `#fragment`: excluding `vendor/` does not hide that `vendor/api.html#install` lost its anchor:
 
 ```bash
 # Leave out a whole folder and a single file:

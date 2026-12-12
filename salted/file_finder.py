@@ -9,6 +9,7 @@ Released under the Apache License 2.0
 """
 
 import logging
+import os
 import pathlib
 from typing import Final
 
@@ -135,7 +136,8 @@ class FileFinder:
             exclude: set[pathlib.Path] | None = None) -> list[pathlib.Path]:
         """Find all files with specific file type suffixes.
 
-        Searches the base folder and all its subfolders recursively.
+        Searches the base folder and all its subfolders recursively. An
+        excluded folder is not entered at all.
 
         Matching is case-insensitive, so a folder holding 'INDEX.HTML' or
         'Notes.Md' is searched as expected.
@@ -148,7 +150,8 @@ class FileFinder:
                 returned by resolve_exclusions(). If None, nothing is excluded.
 
         Returns:
-            List of resolved Path objects matching the specified suffixes.
+            Sorted list of resolved Path objects matching the specified
+            suffixes.
         """
         # self undefined at time of definition. Therefore fallback here:
         if not suffixes:
@@ -158,15 +161,28 @@ class FileFinder:
 
         files_to_check = []
         num_excluded = 0
-        path_to_check = pathlib.Path(path_to_base_folder)
-        all_files = path_to_check.glob('**/*')
-        for candidate in all_files:
-            # A folder may carry a supported suffix (archive.html/). It is
-            # not a document - and glob already walks into it. Only folders
-            # are skipped: a broken symlink named x.html stays in, so it is
-            # reported as a file that could not be read.
-            if candidate.suffix.lower() in wanted and not candidate.is_dir():
-                resolved = candidate.resolve()
+        # os.walk instead of glob('**/*'): an excluded folder is removed from
+        # the walk before it is entered, so excluding node_modules spares
+        # listing every folder below it. Like glob, the walk does not follow
+        # a symlink to a folder (followlinks=False) and skips folders it
+        # cannot list.
+        for dirpath, dirnames, filenames in os.walk(path_to_base_folder):
+            if exclude:
+                dirnames[:] = [
+                    name for name in dirnames
+                    if not self.is_excluded(
+                        pathlib.Path(dirpath, name).resolve(), exclude)]
+            # A folder may carry a supported suffix (archive.html/): os.walk
+            # lists it among the folders, so it is never taken for a
+            # document. A broken symlink named x.html is listed as a file
+            # and stays in, so it is reported as a file that could not be
+            # read.
+            for name in filenames:
+                if pathlib.Path(name).suffix.lower() not in wanted:
+                    continue
+                resolved = pathlib.Path(dirpath, name).resolve()
+                # Still needed: an excluded file, a file in an excluded
+                # searchpath, or a symlink into an excluded folder.
                 if self.is_excluded(resolved, exclude):
                     num_excluded += 1
                     continue
@@ -174,4 +190,6 @@ class FileFinder:
         logger.debug('Found %s files', len(files_to_check))
         if num_excluded:
             logger.debug('Left out %s excluded files', num_excluded)
-        return files_to_check
+        # The walk order depends on the file system; a sorted list makes
+        # the run the same everywhere.
+        return sorted(files_to_check)

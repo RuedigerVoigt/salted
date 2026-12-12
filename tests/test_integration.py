@@ -746,6 +746,38 @@ def test_file_identity_without_a_file_number(tmp_path, monkeypatch):
     assert salted_main._same_file(first, second) is False
 
 
+@pytest.mark.parametrize('anchor, fails', [('other', True), ('intro', False)])
+@patch('salted.url_check.UrlCheck.head_request', new_callable=AsyncMock,
+       return_value=200)
+def test_link_into_an_excluded_file_is_still_verified(
+        mock_head, tmp_path, monkeypatch, anchor, fails):
+    """Excluding a file means its own links are not checked.
+
+    A link from a checked file into it is verified like any other, including
+    its #fragment: a page linking to vendor/api.html#install should learn
+    that the anchor is gone. Deliberate, so it is pinned here.
+    """
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "site"
+    (site / "drafts").mkdir(parents=True)
+    (site / "index.html").write_text(
+        '<a href="drafts/page.html#intro">Draft</a>', encoding='utf-8')
+    (site / "drafts" / "page.html").write_text(
+        f'<p id="{anchor}"><a href="https://www.example.com/">x</a></p>',
+        encoding='utf-8')
+    checker = salted.Salted()
+    checker.cache_file = tmp_path / "cache.sqlite3"
+    checker.exclude_paths = {"site/drafts"}
+    checker.raise_for_dead_links = True
+    if fails:
+        with pytest.raises(err.DeadLinksException):
+            checker.check(searchpath=site)
+    else:
+        checker.check(searchpath=site)
+    # The excluded page's own link was never requested.
+    mock_head.assert_not_called()
+
+
 def test_base_href_makes_internal_links_unverifiable(tmp_path):
     """<base href> is not supported yet: no false failure, no false pass.
 

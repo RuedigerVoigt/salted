@@ -8,6 +8,7 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2026: Released under the Apache License 2.0
 """
 
+import os
 import pathlib
 
 import pytest
@@ -234,6 +235,75 @@ class TestFindFilesWithExclusions:
         found = FileFinder().find_files_by_extensions(tmp_path)
 
         assert [p.name for p in found] == ['missing.html']
+
+    @staticmethod
+    def _listed_folders(monkeypatch):
+        """Record every folder the walk lists."""
+        listed: list[pathlib.Path] = []
+        real_scandir = os.scandir
+
+        def scandir(path='.'):
+            listed.append(pathlib.Path(path).resolve())
+            return real_scandir(path)
+        monkeypatch.setattr(os, 'scandir', scandir)
+        return listed
+
+    def test_excluded_folder_is_never_entered(self, tmp_path, monkeypatch):
+        """Excluding node_modules spares walking everything below it."""
+        build_tree(tmp_path)
+        deep = tmp_path / 'vendor' / 'a' / 'b'
+        deep.mkdir(parents=True)
+        (deep / 'x.html').write_text('x', encoding='utf-8')
+        listed = self._listed_folders(monkeypatch)
+
+        found = FileFinder().find_files_by_extensions(
+            tmp_path, exclude={(tmp_path / 'vendor').resolve()})
+
+        vendor = (tmp_path / 'vendor').resolve()
+        assert not [p for p in listed if p.is_relative_to(vendor)]
+        assert (tmp_path / 'docs' / 'drafts').resolve() in listed
+        assert not [p for p in found if p.is_relative_to(vendor)]
+
+    def test_excluded_searchpath_is_not_walked(self, tmp_path, monkeypatch):
+        build_tree(tmp_path)
+        listed = self._listed_folders(monkeypatch)
+        FileFinder().find_files_by_extensions(
+            tmp_path, exclude={tmp_path.resolve()})
+        assert listed == [tmp_path.resolve()]
+
+    def test_result_is_sorted(self, tmp_path):
+        build_tree(tmp_path)
+        found = FileFinder().find_files_by_extensions(tmp_path)
+        assert found == sorted(found)
+
+    def test_symlinked_folder_is_not_followed(self, tmp_path):
+        """As with glob('**/*') before: a link to a folder is not entered."""
+        build_tree(tmp_path)
+        outside = tmp_path.parent / f'{tmp_path.name}-outside'
+        outside.mkdir()
+        (outside / 'elsewhere.html').write_text('x', encoding='utf-8')
+        try:
+            (tmp_path / 'linked').symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip('symlinks cannot be created here')
+
+        found = FileFinder().find_files_by_extensions(tmp_path)
+
+        assert len(found) == 5
+
+    def test_symlink_into_an_excluded_folder_is_excluded(self, tmp_path):
+        build_tree(tmp_path)
+        try:
+            (tmp_path / 'alias.html').symlink_to(
+                tmp_path / 'vendor' / 'bundled.html')
+        except OSError:
+            pytest.skip('symlinks cannot be created here')
+
+        found = FileFinder().find_files_by_extensions(
+            tmp_path, exclude={(tmp_path / 'vendor').resolve()})
+
+        assert {p.name for p in found} == {
+            'index.html', 'guide.html', 'notes.md', 'wip.html'}
 
     def test_excluding_the_searchpath_itself_leaves_nothing(self, tmp_path):
         build_tree(tmp_path)
