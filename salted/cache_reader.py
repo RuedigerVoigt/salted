@@ -17,6 +17,9 @@ from salted import atomic_file, err, memory_instance
 
 logger = logging.getLogger(__name__)
 
+# The first 16 bytes of every SQLite 3 database file.
+SQLITE_HEADER = b'SQLite format 3\x00'
+
 
 class CacheReader:
     """Handle the cache file for storing previously validated URLs.
@@ -63,11 +66,13 @@ class CacheReader:
             cache_file_path: Absolute path to the cache file.
 
         Raises:
-            err.InvalidSettingError: If the path is a directory or if parent
-                folders do not exist.
+            err.InvalidSettingError: If the path is a directory, if parent
+                folders do not exist, or if it names an existing file that is
+                not an SQLite database.
         """
 
         if cache_file_path.exists() and cache_file_path.is_file():
+            CacheReader.__refuse_foreign_file(cache_file_path)
             return
 
         # Established that the file does not exist, but check if it can
@@ -80,6 +85,39 @@ class CacheReader:
             raise err.InvalidSettingError(
                 f'Parameter cache_file ({cache_file_path}) is a '
                 'directory, but must include a file name.')
+
+    @staticmethod
+    def __refuse_foreign_file(cache_file_path: pathlib.Path) -> None:
+        """Refuse an existing file that cannot be a cache.
+
+        The cache is replaced at the end of every run. A file that is not an
+        SQLite database is not one salted wrote: it is a document, a report
+        or a config file named by mistake, and the run would destroy it. An
+        empty file is accepted, as SQLite itself takes it for an empty
+        database. A damaged cache that still starts with the SQLite header
+        is accepted and rebuilt, as before.
+
+        Args:
+            cache_file_path: Absolute path to an existing cache file.
+
+        Raises:
+            err.InvalidSettingError: If the file is not empty and does not
+                start with the SQLite header, or cannot be read.
+        """
+        try:
+            with open(cache_file_path, 'rb') as file:
+                header = file.read(len(SQLITE_HEADER))
+        except OSError as exc:
+            raise err.InvalidSettingError(
+                f'Cannot read cache_file ({cache_file_path}) to verify it is '
+                f'a salted cache: {exc}') from exc
+        if header and header != SQLITE_HEADER:
+            raise err.InvalidSettingError(
+                f'Refusing to use {cache_file_path} as cache_file: it is not '
+                'an SQLite database, so it is no salted cache, and the cache '
+                'written at the end of the run would replace it. Choose '
+                'another cache_file, or delete the file if it is a damaged '
+                'cache.')
 
     def load_disk_cache(self) -> None:
         """Load valid URLs from disk cache into in-memory database.

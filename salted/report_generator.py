@@ -621,7 +621,8 @@ class ReportGenerator:
     @classmethod
     def check_report_settings(cls,
                               template: dict,
-                              write_to: str | pathlib.Path) -> None:
+                              write_to: str | pathlib.Path
+                              ) -> pathlib.Path | None:
         """Verify the report can be produced, before any link is checked.
 
         The report is the last step of a run. A template that cannot be
@@ -634,6 +635,11 @@ class ReportGenerator:
             template: The template dict with 'name' and 'searchpath'.
             write_to: 'cli' for stdout, otherwise the report file path.
 
+        Returns:
+            The absolute path of the template file, so the caller can make
+            sure the report does not overwrite it. None if the loader names
+            no file (Jinja2 allows that; neither loader used here does it).
+
         Raises:
             err.UnsafeTemplateError: If the template name is refused.
             err.InvalidSettingError: If the template does not exist, is
@@ -643,7 +649,8 @@ class ReportGenerator:
         """
         name = template['name']
         try:
-            cls._build_environment(template, write_to).get_template(name)
+            compiled = cls._build_environment(
+                template, write_to).get_template(name)
         except TemplateNotFound as exc:
             raise err.InvalidSettingError(
                 f"Report template '{name}' not found in "
@@ -653,6 +660,9 @@ class ReportGenerator:
                 f"Report template '{name}' is not a valid Jinja2 template: "
                 f"{exc.message} (line {exc.lineno}).") from exc
         cls.check_write_to(write_to)
+        if not compiled.filename:
+            return None
+        return pathlib.Path(compiled.filename).resolve()
 
     @staticmethod
     def check_write_to(write_to: str | pathlib.Path) -> None:

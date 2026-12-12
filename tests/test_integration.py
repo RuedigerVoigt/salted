@@ -17,12 +17,16 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2026: Released under the Apache License 2.0
 """
 
+import os
+import pathlib
 import sqlite3
+import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 import salted
+from salted import __main__ as salted_main
 from salted import err, file_finder, memory_instance
 
 html_example = r"""
@@ -586,6 +590,160 @@ class TestSettingsFailBeforeChecking:
         checker.write_to = report
         checker.check(searchpath=self._site(tmp_path))
         assert report.read_text(encoding='utf-8') == 'links: 1'
+
+
+class TestOutputsNeverReplaceInputs:
+    """The report and the cache never overwrite a file salted reads.
+
+    Both are written at the end of the run and replace whatever is at their
+    path. `--write_to index.html` destroyed the document and exited 0.
+    """
+
+    DOC = "<p><a href='https://www.example.com/'>My precious document</a></p>"
+
+    @pytest.fixture
+    def site(self, tmp_path, monkeypatch):
+        """A folder with one document; the CWD holds no config file."""
+        monkeypatch.chdir(tmp_path)
+        d = tmp_path / "site"
+        d.mkdir()
+        (d / "doc.html").write_text(self.DOC, encoding='utf-8')
+        return d
+
+    @staticmethod
+    def _checker(tmp_path, **settings):
+        checker = salted.Salted()
+        checker.cache_file = tmp_path / "cache.sqlite3"
+        for name, value in settings.items():
+            setattr(checker, name, value)
+        return checker
+
+    @staticmethod
+    def _refused(checker, searchpath, match):
+        with patch('salted.url_check.UrlCheck.check_urls') as mock_check_urls:
+            with pytest.raises(err.InvalidSettingError, match=match):
+                checker.check(searchpath=searchpath)
+        mock_check_urls.assert_not_called()
+
+    @pytest.mark.parametrize('report_format', ['text', 'json'])
+    def test_report_onto_a_checked_file(self, site, tmp_path, report_format):
+        doc = site / "doc.html"
+        checker = self._checker(tmp_path, report_format=report_format,
+                                write_to=doc)
+        self._refused(checker, site, 'one of the files to check')
+        assert doc.read_text(encoding='utf-8') == self.DOC
+
+    def test_message_names_the_way_out(self, site, tmp_path):
+        checker = self._checker(tmp_path, write_to=site / "doc.html")
+        self._refused(checker, site / "doc.html", 'exclude_paths')
+
+    def test_relative_path_to_a_checked_file(self, site, tmp_path):
+        """write_to relative to the CWD, the searchpath absolute."""
+        checker = self._checker(tmp_path, write_to="site/doc.html")
+        self._refused(checker, site, 'one of the files to check')
+
+    @pytest.mark.skipif(sys.platform != 'win32',
+                        reason='case-insensitive file system')
+    def test_spelling_in_other_case(self, site, tmp_path):
+        checker = self._checker(tmp_path, write_to=site / "DOC.HTML")
+        self._refused(checker, site, 'one of the files to check')
+
+    def test_hard_link_to_a_checked_file(self, site, tmp_path):
+        alias = tmp_path / "alias.html"
+        try:
+            os.link(site / "doc.html", alias)
+        except OSError:
+            pytest.skip('no hard links on this file system')
+        checker = self._checker(tmp_path, write_to=alias)
+        self._refused(checker, site, 'one of the files to check')
+
+    def test_report_and_cache_share_a_file(self, site, tmp_path):
+        out = tmp_path / "out"
+        checker = self._checker(tmp_path, report_format='json',
+                                write_to=out, cache_file=out)
+        self._refused(checker, site, 'both name')
+
+    def test_report_onto_the_config_file(self, site, tmp_path):
+        config = tmp_path / "salted-linkcheck.ini"
+        config.write_text("[BEHAVIOR]\ntimeout = 5\n", encoding='utf-8')
+        checker = self._checker(tmp_path, write_to="salted-linkcheck.ini")
+        self._refused(checker, site, 'the config file in use')
+        assert config.read_text(encoding='utf-8') == (
+            "[BEHAVIOR]\ntimeout = 5\n")
+
+    def test_report_onto_the_template(self, site, tmp_path):
+        templates = tmp_path / "templates"
+        templates.mkdir()
+        (templates / "mine.jinja").write_text("{{ statistics.num_links }}")
+        checker = self._checker(
+            tmp_path, template_searchpath=templates,
+            template_name='mine.jinja', write_to=templates / "mine.jinja")
+        self._refused(checker, site, 'the report template')
+
+    def test_cache_onto_a_checked_file(self, site, tmp_path):
+        """An empty document passes the SQLite check, but not this one."""
+        empty = site / "empty.html"
+        empty.touch()
+        checker = self._checker(tmp_path, cache_file=empty)
+        self._refused(checker, site, 'Refusing to write the cache')
+
+    def test_cache_onto_a_document(self, site, tmp_path):
+        """Any file that is no SQLite database is refused as cache."""
+        doc = site / "doc.html"
+        checker = self._checker(tmp_path, cache_file=doc)
+        self._refused(checker, site, 'not an SQLite database')
+        assert doc.read_text(encoding='utf-8') == self.DOC
+
+    def test_checked_once_even_without_files(self, site, tmp_path):
+        """The JSON report of a run without files is not written either."""
+        config = tmp_path / "salted-linkcheck.ini"
+        config.write_text("[BEHAVIOR]\ntimeout = 5\n", encoding='utf-8')
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        checker = self._checker(tmp_path, report_format='json',
+                                write_to=config)
+        self._refused(checker, empty, 'the config file in use')
+
+    @patch('salted.url_check.UrlCheck.head_request', new_callable=AsyncMock,
+           return_value=200)
+    def test_excluded_report_may_be_replaced(self, mock_head, site,
+                                             tmp_path):
+        """The report of an earlier run, kept in the checked folder."""
+        report = site / "report.md"
+        report.write_text("old report", encoding='utf-8')
+        checker = self._checker(tmp_path, write_to=report,
+                                exclude_paths={str(report)})
+        checker.check(searchpath=site)
+        assert "old report" not in report.read_text(encoding='utf-8')
+        assert (site / "doc.html").read_text(encoding='utf-8') == self.DOC
+
+    @patch('salted.url_check.UrlCheck.head_request', new_callable=AsyncMock,
+           return_value=200)
+    def test_report_beside_the_checked_files(self, mock_head, site,
+                                             tmp_path):
+        """A report in the folder, but not of a checked type, is fine."""
+        report = site / "report.json"
+        checker = self._checker(tmp_path, report_format='json',
+                                write_to=report)
+        checker.check(searchpath=site)
+        checker.check(searchpath=site)
+        assert report.read_text(encoding='utf-8').startswith('{')
+
+
+def test_file_identity_without_a_file_number(tmp_path, monkeypatch):
+    """Inode 0 proves nothing: such files are told apart by path only."""
+    first = tmp_path / "a"
+    second = tmp_path / "b"
+    first.touch()
+    second.touch()
+    real_stat = pathlib.Path.stat
+
+    def stat_without_inode(self, *args, **kwargs):
+        result = real_stat(self, *args, **kwargs)
+        return os.stat_result((result.st_mode, 0, *tuple(result)[2:]))
+    monkeypatch.setattr(pathlib.Path, 'stat', stat_without_inode)
+    assert salted_main._file_identity(first) is None
+    assert salted_main._same_file(first, second) is False
 
 
 def test_base_href_makes_internal_links_unverifiable(tmp_path):

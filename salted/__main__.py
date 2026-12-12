@@ -11,6 +11,7 @@ Released under the Apache License 2.0
 import configparser
 import datetime
 import logging
+import os
 import pathlib
 import time
 from collections import Counter
@@ -58,6 +59,36 @@ def _normalize_url_set(raw: set[str] | None) -> set[str]:
             # If normalization fails unexpectedly, keep original entry
             normalized.add(u)
     return normalized
+
+
+def _file_identity(path: pathlib.Path) -> tuple[int, int] | None:
+    """Return what identifies an existing file on disk, or None.
+
+    None for a file that does not exist or cannot be inspected, and for a
+    file system that reports no file number (inode 0), where equal values
+    would prove nothing.
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    if not stat.st_ino:
+        return None
+    return (stat.st_dev, stat.st_ino)
+
+
+def _same_file(first: pathlib.Path, second: pathlib.Path) -> bool:
+    """Tell whether two resolved paths name the same file.
+
+    Equal paths match even if the file does not exist yet; normcase makes
+    the comparison case-insensitive on Windows. Two existing files also
+    match if they are one file on disk: a hard link, or a spelling that
+    differs only in case on a case-insensitive file system elsewhere.
+    """
+    if os.path.normcase(first) == os.path.normcase(second):
+        return True
+    identity = _file_identity(first)
+    return identity is not None and identity == _file_identity(second)
 
 
 # Settings checked by the rules in parameter_rules. Values from a config file
@@ -150,6 +181,9 @@ class Salted:
         # library - is recognised as deliberate and left alone.
         self._untrusted_path_settings: dict[str, str] = {}
         self._untrusted_config_dir: pathlib.Path | None = None
+        # The config file that was read, if any: the report and the cache
+        # must never be written over it.
+        self._config_file: pathlib.Path | None = None
 
         # If there is a configfile, overwrite defaults with those settings
         self.__parse_configfile(config_path)
@@ -348,6 +382,8 @@ class Salted:
             msg = f"Config file is corrupted (not valid INI): {target} - {exc}"
             logger.error(msg)
             raise err.ConfigFileError(msg) from exc
+
+        self._config_file = target.resolve()
 
         # A config file the operator named with --config is trusted input.
         # One merely found in the working directory is not: it can belong to
@@ -579,6 +615,64 @@ class Salted:
         raise err.InvalidSettingError(
             f"File format of {path} not supported (supported: {supported}).")
 
+    def _refuse_overwriting_inputs(
+            self,
+            files_to_check: list[pathlib.Path],
+            cache_path: pathlib.Path | None,
+            template_file: pathlib.Path | None) -> None:
+        """Refuse a report or cache path that would overwrite what salted reads.
+
+        Both are written at the end of the run and replace whatever file is
+        at their path. A mistyped or mixed-up path (`--write_to index.html`)
+        would destroy a document without a warning. Two paths count as one
+        file if they are equal once resolved (on Windows regardless of case)
+        or, for files that exist, if they are the same file on disk, which
+        also catches a hard link.
+
+        Args:
+            files_to_check: The resolved files the run reads.
+            cache_path: The resolved cache file, or None without a cache.
+            template_file: The report template, or None for a JSON report.
+
+        Raises:
+            err.InvalidSettingError: If the report and the cache share a
+                file, or either is one of the files to check, the config
+                file in use or the report template.
+        """
+        report_path = (None if self.write_to == 'cli'
+                       else pathlib.Path(self.write_to).resolve())
+        if (report_path is not None and cache_path is not None
+                and _same_file(report_path, cache_path)):
+            raise err.InvalidSettingError(
+                f'write_to and cache_file both name {report_path}: the cache '
+                'would replace the report. Give them different paths.')
+
+        protected: list[tuple[pathlib.Path, str]] = []
+        if self._config_file is not None:
+            protected.append((self._config_file, 'the config file in use'))
+        if template_file is not None:
+            protected.append((template_file, 'the report template'))
+        protected.extend(
+            (file, 'one of the files to check') for file in files_to_check)
+
+        for output, setting in ((report_path, 'write_to'),
+                                (cache_path, 'cache_file')):
+            if output is None:
+                continue
+            for target, role in protected:
+                if not _same_file(output, target):
+                    continue
+                what = 'the report' if setting == 'write_to' else 'the cache'
+                if setting == 'write_to' and role == 'one of the files to check':
+                    fix = ('Write the report elsewhere, or add the file to '
+                           'exclude_paths if it is the report of an earlier '
+                           'run.')
+                else:
+                    fix = f'Choose another path for {setting}.'
+                raise err.InvalidSettingError(
+                    f'Refusing to write {what} to {output}: that file is '
+                    f'{role}, and {what} would replace it. {fix}')
+
     def _run_check(self,
                    mem_instance: memory_instance.MemoryInstance,
                    searchpath: str | pathlib.Path,
@@ -626,11 +720,13 @@ class Salted:
             'name': self.template_name,
             'foldername_to_replace': str(path),
             'base_url': self.base_url}
+        template_file = None
         if self.report_format == 'json':
             report_generator.ReportGenerator.check_write_to(self.write_to)
         else:
-            report_generator.ReportGenerator.check_report_settings(
-                report_template, self.write_to)
+            template_file = (
+                report_generator.ReportGenerator.check_report_settings(
+                    report_template, self.write_to))
 
         cache_handler.load_disk_cache()
 
@@ -660,6 +756,11 @@ class Salted:
         suffixes = FILE_TYPE_SUFFIXES.get(self.file_types)  # None for 'supported'
 
         files_to_check = self._select_files(path, filesearch, suffixes)
+
+        # Before anything is written, including the JSON report of a run
+        # without files just below.
+        self._refuse_overwriting_inputs(
+            files_to_check, cache_handler.cache_file_path, template_file)
 
         # How both reports show a stored (absolute) file path: under
         # base_url when set, otherwise relative to the checked folder (its

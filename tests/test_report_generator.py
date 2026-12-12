@@ -1175,6 +1175,25 @@ class TestCustomTemplateNamedLikeBuiltin:
             report_generator.ReportGenerator.check_report_settings(
                 {'searchpath': str(tmp_path), 'name': name}, 'cli')
 
+    def test_settings_check_returns_the_template_file(self, tmp_path):
+        """The caller needs it to keep the report from overwriting it."""
+        (tmp_path / 'my.cli.jinja').write_text('MARKER', encoding='utf-8')
+        assert report_generator.ReportGenerator.check_report_settings(
+            {'searchpath': str(tmp_path), 'name': 'my.cli.jinja'},
+            'cli') == (tmp_path / 'my.cli.jinja').resolve()
+
+    def test_settings_check_without_a_file_name(self, monkeypatch):
+        """Jinja2 lets a loader name no file: nothing to protect then."""
+        class _Env:
+            @staticmethod
+            def get_template(_name):
+                return type('Compiled', (), {'filename': None})()
+        monkeypatch.setattr(report_generator.ReportGenerator,
+                            '_build_environment',
+                            classmethod(lambda cls, *_args: _Env()))
+        assert report_generator.ReportGenerator.check_report_settings(
+            {'searchpath': 'x', 'name': 'default.cli.jinja'}, 'cli') is None
+
     def test_other_files_in_the_folder_do_not_clash(self, tmp_path):
         """Only the requested name counts, not what else the folder holds."""
         (tmp_path / 'default.cli.jinja').write_text('X', encoding='utf-8')

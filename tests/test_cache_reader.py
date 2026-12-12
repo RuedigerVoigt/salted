@@ -274,24 +274,73 @@ class TestLoadDiskCache:
             assert count == 0
         mem_inst.tear_down_in_memory_db()
 
-    def test_load_disk_cache_corrupted_file(self):
-        """Test handling of corrupted cache file"""
+    def test_load_disk_cache_corrupted_file(self, tmp_path):
+        """A damaged cache that is still SQLite is skipped and rebuilt."""
         mem_inst = memory_instance.MemoryInstance()
+        cache_file = tmp_path / "cache.db"
+        cache_file.write_bytes(cache_reader.SQLITE_HEADER + b'\x00garbage')
+        reader = cache_reader.CacheReader(
+            mem_instance=mem_inst,
+            dont_check_again_within_hours=24,
+            cache_file=cache_file)
+        reader.load_disk_cache()
+        reader.overwrite_cache_file()
+        mem_inst.tear_down_in_memory_db()
+        conn = sqlite3.connect(cache_file)
+        try:
+            assert conn.execute('SELECT COUNT(*) FROM validUrls').fetchone()
+        finally:
+            conn.close()
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            cache_file = pathlib.Path(tmpdir) / "cache.db"
 
-            # Create a corrupted file (not a valid SQLite database)
-            cache_file.write_text("This is not a valid SQLite database")
+class TestForeignFileRefused:
+    """An existing file that is no SQLite database is never replaced.
 
-            reader = cache_reader.CacheReader(
-                mem_instance=mem_inst,
-                dont_check_again_within_hours=24,
-                cache_file=cache_file
-            )
+    The cache is written at the end of every run. A document, report or
+    config file named as cache_file by mistake would be destroyed.
+    """
 
-            # Should handle corrupted file gracefully
-            reader.load_disk_cache()
+    @pytest.mark.parametrize('content', [
+        b'<html><body>My precious document</body></html>',
+        b'SQLite',  # shorter than the header
+        b'SQLite format 2\x00 and more',
+    ])
+    def test_refused_and_left_alone(self, tmp_path, content):
+        cache_file = tmp_path / 'doc.html'
+        cache_file.write_bytes(content)
+        mem_inst = memory_instance.MemoryInstance()
+        with pytest.raises(err.InvalidSettingError,
+                           match='not an SQLite database'):
+            cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+        assert cache_file.read_bytes() == content
+
+    def test_empty_file_is_accepted(self, tmp_path):
+        """SQLite itself takes an empty file for an empty database."""
+        cache_file = tmp_path / 'cache.db'
+        cache_file.touch()
+        mem_inst = memory_instance.MemoryInstance()
+        cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+
+    def test_cache_written_by_salted_is_accepted(self, tmp_path):
+        cache_file = tmp_path / 'cache.db'
+        mem_inst = memory_instance.MemoryInstance()
+        cache_reader.CacheReader(mem_inst, 24, cache_file).overwrite_cache_file()
+        cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+
+    def test_unreadable_file_is_refused(self, tmp_path, monkeypatch):
+        """A file that cannot be inspected is not replaced blindly."""
+        cache_file = tmp_path / 'cache.db'
+        cache_file.write_bytes(cache_reader.SQLITE_HEADER)
+
+        def fail(*_args, **_kwargs):
+            raise PermissionError('simulated')
+        monkeypatch.setattr('builtins.open', fail)
+        mem_inst = memory_instance.MemoryInstance()
+        with pytest.raises(err.InvalidSettingError, match='Cannot read'):
+            cache_reader.CacheReader(mem_inst, 24, cache_file)
         mem_inst.tear_down_in_memory_db()
 
 
