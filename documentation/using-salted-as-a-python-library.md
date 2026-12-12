@@ -59,7 +59,7 @@ Every setting is an attribute of the `Salted` object. The config file section is
 | `report_format` | `str` | `'text'` | TEMPLATE | `'text'` renders the template; `'json'` writes the [JSON report](json-report.md) instead. `'json'` cannot be combined with `template_name` or `template_searchpath`. |
 | `write_to` | path | `'cli'` | TEMPLATE | `'cli'` prints the report; anything else is the path of the report file. |
 | `base_url` | `str` or `None` | `None` | TEMPLATE | Shows file paths in the report as URLs below this address. Unset, paths are shown relative to the checked folder. |
-| `quiet` | `bool` | `False` | — | Suppresses progress messages. The report is still written. |
+| `quiet` | `bool` | `False` | — | Suppresses progress messages (printed to stderr). The report is still written. |
 
 The folder or file to check is the argument of `check()`. (The `searchpath` attribute and config key are only used by the command line tool.)
 

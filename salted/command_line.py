@@ -219,7 +219,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "-q", "--quiet",
         action="store_true",
         default=False,
-        help="Suppress all progress messages. Only the final report is written to output. Useful for CI pipelines.")
+        help=("Suppress progress messages and bars (they go to stderr). Warnings, errors "
+              "and the report are still written. Useful for CI logs."))
 
     return parser
 

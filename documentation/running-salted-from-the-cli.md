@@ -80,8 +80,8 @@ options:
   --write_to <path>     Either 'cli' to write to standard out or a path (default: cli)
   --base_url https://www.example.com
                         The file system path to the checked folder is replaced with this URL in template outputs.
-  -q, --quiet           Suppress all progress messages. Only the final report is written to output.
-                        Useful for CI pipelines.
+  -q, --quiet           Suppress progress messages and bars (they go to stderr). Warnings, errors
+                        and the report are still written. Useful for CI logs.
 
 For more information see: https://github.com/RuedigerVoigt/salted
 
@@ -118,7 +118,7 @@ Notes:
 
 ## Quiet mode for CI pipelines
 
-By default, salted prints progress messages (number of URLs to check, cache hits, etc.) to standard output alongside the final report. In a CI pipeline you may want only the report:
+salted prints progress messages (number of URLs to check, cache hits, etc.) and progress bars to stderr, the report to stdout. So stdout carries only the report even without `--quiet`: `salted -i ./homepage/ > report.txt` gives a clean file. To keep the progress output out of a CI log as well:
 
 ```bash
 salted -i ./homepage/ --quiet
@@ -126,4 +126,4 @@ salted -i ./homepage/ --quiet
 salted -i ./homepage/ -q
 ```
 
-With `--quiet`, all progress messages and progress bars are suppressed. Only the final report is written to output.
+With `--quiet`, the progress messages and bars are suppressed. Warnings and errors, such as an excluded path that does not exist, still appear on stderr, and the report is written as usual.
