@@ -274,30 +274,12 @@ class TestLoadDiskCache:
             assert count == 0
         mem_inst.tear_down_in_memory_db()
 
-    def test_load_disk_cache_corrupted_file(self, tmp_path):
-        """A damaged cache that is still SQLite is skipped and rebuilt."""
-        mem_inst = memory_instance.MemoryInstance()
-        cache_file = tmp_path / "cache.db"
-        cache_file.write_bytes(cache_reader.SQLITE_HEADER + b'\x00garbage')
-        reader = cache_reader.CacheReader(
-            mem_instance=mem_inst,
-            dont_check_again_within_hours=24,
-            cache_file=cache_file)
-        reader.load_disk_cache()
-        reader.overwrite_cache_file()
-        mem_inst.tear_down_in_memory_db()
-        conn = sqlite3.connect(cache_file)
-        try:
-            assert conn.execute('SELECT COUNT(*) FROM validUrls').fetchone()
-        finally:
-            conn.close()
-
-
 class TestForeignFileRefused:
-    """An existing file that is no SQLite database is never replaced.
+    """An existing file that is no salted cache is never replaced.
 
-    The cache is written at the end of every run. A document, report or
-    config file named as cache_file by mistake would be destroyed.
+    The cache is written at the end of every run. A document, report,
+    config file or another program's database named as cache_file by
+    mistake would be destroyed.
     """
 
     @pytest.mark.parametrize('content', [
@@ -329,6 +311,95 @@ class TestForeignFileRefused:
         cache_reader.CacheReader(mem_inst, 24, cache_file).overwrite_cache_file()
         cache_reader.CacheReader(mem_inst, 24, cache_file)
         mem_inst.tear_down_in_memory_db()
+
+    def test_other_database_is_refused_and_left_alone(self, tmp_path):
+        cache_file = tmp_path / 'other.db'
+        conn = sqlite3.connect(cache_file)
+        conn.execute('CREATE TABLE invoices (number int, amount real);')
+        conn.execute('INSERT INTO invoices VALUES (1, 99.5);')
+        conn.commit()
+        conn.close()
+        content = cache_file.read_bytes()
+        mem_inst = memory_instance.MemoryInstance()
+        with pytest.raises(err.InvalidSettingError,
+                           match='no salted cache'):
+            cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+        assert cache_file.read_bytes() == content
+        assert sorted(p.name for p in tmp_path.iterdir()) == ['other.db']
+
+    def test_table_named_validurls_alone_is_not_enough(self, tmp_path):
+        """The columns are checked, not only the table name."""
+        cache_file = tmp_path / 'other.db'
+        conn = sqlite3.connect(cache_file)
+        conn.execute('CREATE TABLE validUrls (address text);')
+        conn.close()
+        mem_inst = memory_instance.MemoryInstance()
+        with pytest.raises(err.InvalidSettingError,
+                           match='no salted cache'):
+            cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+
+    def test_database_without_tables_is_accepted(self, tmp_path):
+        """A database holding no table has nothing to lose."""
+        cache_file = tmp_path / 'cache.db'
+        conn = sqlite3.connect(cache_file)
+        conn.execute('PRAGMA user_version = 7;')
+        conn.close()
+        assert cache_file.read_bytes().startswith(cache_reader.SQLITE_HEADER)
+        mem_inst = memory_instance.MemoryInstance()
+        cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+
+    @pytest.mark.parametrize('schema', [
+        # 0.5 and 0.6: no validDois yet, plus the tables of the run
+        ['CREATE TABLE links (filePath text, url text);',
+         'CREATE TABLE validUrls (normalizedUrl text, lastValid integer);'],
+        # 0.7 to 1.0.1: a copy of the whole in-memory database
+        ['CREATE TABLE queue (url text);',
+         'CREATE TABLE errors (url text, error int);',
+         'CREATE TABLE validUrls (normalizedUrl text, lastValid integer);',
+         'CREATE TABLE validDois (doi text, lastSeen integer);'],
+    ], ids=['0.6', '1.0.1'])
+    def test_cache_of_an_older_version_is_accepted(self, tmp_path, schema):
+        cache_file = tmp_path / 'cache.db'
+        conn = sqlite3.connect(cache_file)
+        for statement in schema:
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO validUrls VALUES ('https://example.com/', "
+            "strftime('%s', 'now'));")
+        conn.commit()
+        conn.close()
+        mem_inst = memory_instance.MemoryInstance()
+        reader = cache_reader.CacheReader(mem_inst, 24, cache_file)
+        reader.load_disk_cache()
+        assert mem_inst.cursor.execute(
+            'SELECT normalizedUrl FROM validUrls;').fetchall() == [
+                ('https://example.com/',)]
+        reader.overwrite_cache_file()
+        mem_inst.tear_down_in_memory_db()
+
+    def test_damaged_database_is_refused_and_left_alone(self, tmp_path):
+        """A damaged cache cannot be told apart from a damaged database."""
+        cache_file = tmp_path / 'cache.db'
+        content = cache_reader.SQLITE_HEADER + b'\x00garbage'
+        cache_file.write_bytes(content)
+        mem_inst = memory_instance.MemoryInstance()
+        with pytest.raises(err.InvalidSettingError,
+                           match='delete the file if it is a damaged'):
+            cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+        assert cache_file.read_bytes() == content
+
+    def test_name_with_uri_characters(self, tmp_path):
+        """The read-only URI encodes characters SQLite would parse."""
+        cache_file = tmp_path / 'a #1 %20.db'
+        mem_inst = memory_instance.MemoryInstance()
+        cache_reader.CacheReader(mem_inst, 24, cache_file).overwrite_cache_file()
+        cache_reader.CacheReader(mem_inst, 24, cache_file)
+        mem_inst.tear_down_in_memory_db()
+        assert sorted(p.name for p in tmp_path.iterdir()) == [cache_file.name]
 
     def test_unreadable_file_is_refused(self, tmp_path, monkeypatch):
         """A file that cannot be inspected is not replaced blindly."""

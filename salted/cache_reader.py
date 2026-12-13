@@ -8,6 +8,7 @@ Source: https://github.com/RuedigerVoigt/salted
 Released under the Apache License 2.0
 """
 
+import contextlib
 import logging
 import os
 import pathlib
@@ -68,7 +69,7 @@ class CacheReader:
         Raises:
             err.InvalidSettingError: If the path is a directory, if parent
                 folders do not exist, or if it names an existing file that is
-                not an SQLite database.
+                no salted cache.
         """
 
         if cache_file_path.exists() and cache_file_path.is_file():
@@ -90,19 +91,19 @@ class CacheReader:
     def __refuse_foreign_file(cache_file_path: pathlib.Path) -> None:
         """Refuse an existing file that cannot be a cache.
 
-        The cache is replaced at the end of every run. A file that is not an
-        SQLite database is not one salted wrote: it is a document, a report
-        or a config file named by mistake, and the run would destroy it. An
-        empty file is accepted, as SQLite itself takes it for an empty
-        database. A damaged cache that still starts with the SQLite header
-        is accepted and rebuilt, as before.
+        The cache is replaced at the end of every run, so a file named by
+        mistake would be destroyed: a document, a report, a config file or
+        another program's database. An empty file is accepted, as SQLite
+        itself takes it for an empty database. Every other file must be an
+        SQLite database that is empty or holds a salted cache (see
+        __refuse_foreign_database).
 
         Args:
             cache_file_path: Absolute path to an existing cache file.
 
         Raises:
-            err.InvalidSettingError: If the file is not empty and does not
-                start with the SQLite header, or cannot be read.
+            err.InvalidSettingError: If the file is not empty and is no
+                salted cache, or cannot be read.
         """
         try:
             with open(cache_file_path, 'rb') as file:
@@ -111,13 +112,61 @@ class CacheReader:
             raise err.InvalidSettingError(
                 f'Cannot read cache_file ({cache_file_path}) to verify it is '
                 f'a salted cache: {exc}') from exc
-        if header and header != SQLITE_HEADER:
+        if not header:
+            return
+        if header != SQLITE_HEADER:
             raise err.InvalidSettingError(
                 f'Refusing to use {cache_file_path} as cache_file: it is not '
                 'an SQLite database, so it is no salted cache, and the cache '
                 'written at the end of the run would replace it. Choose '
-                'another cache_file, or delete the file if it is a damaged '
-                'cache.')
+                'another cache_file.')
+        CacheReader.__refuse_foreign_database(cache_file_path)
+
+    @staticmethod
+    def __refuse_foreign_database(cache_file_path: pathlib.Path) -> None:
+        """Refuse an SQLite database that salted did not write.
+
+        Every salted version since 0.5 wrote a table validUrls with the
+        columns normalizedUrl and lastValid. Older caches hold more tables
+        (versions up to 1.0.1 copied the whole in-memory database, and
+        validDois only exists since 0.7), so other tables are allowed. A
+        database without any table holds nothing to lose.
+
+        The file is opened read-only, so the check changes nothing and
+        creates no journal. A database whose tables cannot be read is
+        refused: a damaged salted cache cannot be told apart from another
+        program's damaged database, which may still be recoverable.
+
+        Args:
+            cache_file_path: Absolute path to an existing SQLite database.
+
+        Raises:
+            err.InvalidSettingError: If the database holds tables but no
+                salted cache, or cannot be read.
+        """
+        refusal = f'Refusing to use {cache_file_path} as cache_file: '
+        try:
+            with contextlib.closing(sqlite3.connect(
+                    f'{cache_file_path.as_uri()}?mode=ro',
+                    uri=True)) as connection:
+                tables = {row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table';")}
+                columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info('validUrls');")}
+        except sqlite3.Error as exc:
+            raise err.InvalidSettingError(
+                f'{refusal}it is an SQLite database whose tables cannot be '
+                f'read ({exc}), so it cannot be verified as a salted cache, '
+                'and the cache written at the end of the run would replace '
+                'it. Choose another cache_file, or delete the file if it is '
+                'a damaged salted cache.') from exc
+        if not tables or {'normalizedUrl', 'lastValid'} <= columns:
+            return
+        raise err.InvalidSettingError(
+            f'{refusal}it is an SQLite database but no salted cache (it has '
+            'no table validUrls with the columns normalizedUrl and '
+            'lastValid), and the cache written at the end of the run would '
+            'replace it. Choose another cache_file.')
 
     def load_disk_cache(self) -> None:
         """Load valid URLs from disk cache into in-memory database.
