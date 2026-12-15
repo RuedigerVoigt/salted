@@ -36,6 +36,7 @@ from salted import (
     parser,
     report_generator,
     url_check,
+    user_agents,
 )
 
 logger = logging.getLogger(__name__)
@@ -407,7 +408,8 @@ class Salted:
             self.timeout = self._from_config(behavior, 'timeout', target)
             self.raise_for_dead_links = self._from_config(
                 behavior, 'raise_for_dead_links', target)
-            self.user_agent = behavior.get('user_agent', self.user_agent)
+            self.user_agent = user_agents.resolve_user_agent(
+                behavior.get('user_agent', self.user_agent))
             self.domain_delay = self._from_config(behavior, 'domain_delay', target)
             parsed_ignores = separated_string_to_set(behavior.get('ignore_urls'))
             if parsed_ignores is not None:

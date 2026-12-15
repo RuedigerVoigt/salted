@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from salted import command_line, err, parser
+from salted.user_agents import get_user_agent
 
 
 class TestCommandLineArguments:
@@ -177,6 +178,18 @@ class TestCommandLineArguments:
                     command_line.main()
         stderr = capsys.readouterr().err
         assert 'command line (--timeout)' in stderr
+
+    def test_main_with_user_agent_preset(self):
+        """A preset name is replaced by the full browser string."""
+        test_args = ['salted', '--user_agent', 'chrome']
+
+        with patch('sys.argv', test_args), \
+                patch('salted.Salted') as mock_salted_class:
+            mock_checker = MagicMock()
+            mock_salted_class.return_value = mock_checker
+            command_line.main()
+
+        assert mock_checker.user_agent == get_user_agent('chrome')
 
     def test_main_with_user_agent_argument(self):
         """Test CLI with --user_agent argument."""

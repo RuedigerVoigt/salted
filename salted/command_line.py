@@ -26,7 +26,7 @@ from salted.err import (
     UnsafeTemplateError,
 )
 from salted.file_finder import separated_paths_to_set
-from salted.user_agents import get_user_agent, list_presets
+from salted.user_agents import list_presets, resolve_user_agent
 
 logger = logging.getLogger(__name__)
 
@@ -305,10 +305,7 @@ def _apply_special_overrides(checker: 'salted.Salted',
     if args.user_agent:
         # A preset name (e.g. "chrome") resolves to a full UA string; anything
         # else is treated as a custom user agent string verbatim.
-        try:
-            checker.user_agent = get_user_agent(args.user_agent)
-        except ValueError:
-            checker.user_agent = args.user_agent
+        checker.user_agent = resolve_user_agent(args.user_agent)
 
     _apply_set_overrides(checker, args)
 

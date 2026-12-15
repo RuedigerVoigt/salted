@@ -14,6 +14,7 @@ import pytest
 
 from salted import Salted
 from salted.err import ConfigFileError
+from salted.user_agents import get_user_agent, list_presets
 
 
 class TestRemovedDoiSettings:
@@ -36,6 +37,53 @@ class TestRemovedDoiSettings:
         assert checker.timeout == 7
         assert not hasattr(checker, 'mailto')
         assert not hasattr(checker, 'check_dois')
+
+
+class TestUserAgentPreset:
+    """A preset name in the config file means the same as on the CLI.
+
+    It used to be taken literally, so `user_agent = chrome` sent the bare
+    word "chrome" as User-Agent.
+    """
+
+    @staticmethod
+    def _checker(tmp_path, value) -> Salted:
+        target = tmp_path / "my-config.ini"
+        target.write_text(f"[BEHAVIOR]\nuser_agent = {value}\n",
+                          encoding='utf-8')
+        return Salted(config_path=target)
+
+    @pytest.mark.parametrize('preset', [*list_presets(), 'Chrome'])
+    def test_preset_is_resolved(self, tmp_path, preset):
+        checker = self._checker(tmp_path, preset)
+        assert checker.user_agent == get_user_agent(preset)
+
+    @pytest.mark.parametrize('custom', [
+        'MyBot/1.0 (+https://example.com/bot)', 'chrome/1.0', ''])
+    def test_other_value_is_kept(self, tmp_path, custom):
+        assert self._checker(tmp_path, custom).user_agent == custom
+
+    def test_default_without_the_key(self, tmp_path):
+        target = tmp_path / "my-config.ini"
+        target.write_text("[BEHAVIOR]\ntimeout = 7\n", encoding='utf-8')
+        checker = Salted(config_path=target)
+        assert checker.user_agent == f"salted/{checker.VERSION}"
+
+    def test_preset_reaches_the_request_headers(self, tmp_path, mocker):
+        (tmp_path / 'page.html').write_text(
+            '<a href="https://example.com/">x</a>', encoding='utf-8')
+        sent = []
+
+        async def fake_head(self, url):
+            sent.append(self.headers)
+            return 200
+
+        mocker.patch('salted.url_check.UrlCheck.head_request', fake_head)
+        checker = self._checker(tmp_path, 'chrome')
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.write_to = str(tmp_path / 'report.txt')
+        checker.check(tmp_path / 'page.html')
+        assert sent == [{'User-Agent': get_user_agent('chrome')}]
 
 
 class TestByteOrderMark:
@@ -317,7 +365,7 @@ ignore_urls = http://example.com,http://test.com
         assert checker.num_workers == 10
         assert checker.timeout == 15
         assert checker.raise_for_dead_links is True
-        assert checker.user_agent == 'chrome'
+        assert checker.user_agent == get_user_agent('chrome')
         assert checker.domain_delay == 0.5
         assert 'http://example.com' in checker.ignore_urls
         assert 'http://test.com' in checker.ignore_urls
