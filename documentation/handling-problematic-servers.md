@@ -30,6 +30,10 @@ linkcheck.user_agent = salted.get_user_agent('chrome')
 linkcheck.check('./homepage/')
 ```
 
+**Blocked is not dead**
+
+Only the status codes 404 (Not Found) and 410 (Gone) count as a dead link. A 403 (Forbidden) often means that the server blocks bots while the page works in a browser. salted lists such links under EXCEPTIONS, like timeouts and rate limits (429), and they do not fail a run with `--raise_for_dead_links`. Check them by hand or try a browser user agent.
+
 **Requests to internal addresses**
 
 Salted checks the links it finds, and those come from the documents you point it at. Before each request — and again for every redirect it follows — it refuses targets that address the machine itself or a local network: loopback (`127.0.0.1`, `localhost`, `::1`), the private ranges (`10.x`, `172.16.x`, `192.168.x`), link-local addresses including the cloud metadata endpoint `169.254.169.254`, and the carrier-grade NAT range. Decimal and hexadecimal spellings of those addresses are recognized as well. Blocked targets are listed in the report as an exception.
