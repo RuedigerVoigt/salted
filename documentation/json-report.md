@@ -81,7 +81,7 @@ Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_li
 | `internal_link` | true or false | `url`, `link_text`, `reason` | An internal link in HTML. `true`: the target file or `#fragment` does not exist. `false`: it could not be verified, for example because it points outside the checked folder. |
 | `file_access_error` | true | `reason` | A file could not be read, so its links went unchecked. |
 | `malformed_doi` | true | `doi`, `reason` | A DOI in a BibTeX `doi` field does not have the form of a DOI. |
-| `permanent_redirect` | false | `url`, `normalized_url`, `link_text`, `http_status` | 301 or 308: the link works, but should be updated. |
+| `permanent_redirect` | false | `url`, `normalized_url`, `link_text`, `http_status` | 301 or 308: the page has moved and the link should be updated. salted does not follow the redirect, so the new location may itself be dead. |
 | `exception` | false | `url`, `normalized_url`, `link_text`, `reason` | The check did not get an answer, e.g. `Timeout` or a target blocked as private or internal. |
 | `outdated_doi_link` | false | `url`, `suggestion`, `reason` | A DOI written as `doi:…` or as an old `http://dx.doi.org/…` link; `suggestion` is the recommended `https://doi.org/…` form. |
 | `mailto` | false | `url`, `address`, `valid` | A mailto link, with a basic format check of its address (no delivery check). |
