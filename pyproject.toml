@@ -73,7 +73,7 @@ pyfakefs = ">=6.3.2"
 pytest-cov = "*"
 pybtex = ">=0.26.1"
 ruff = ">=0.17.7"
-mypy = ">=2.4.1"
+mypy = ">=2.5.0"
 bandit = ">=1.9.4"
 
 [build-system]
