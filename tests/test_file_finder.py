@@ -276,6 +276,18 @@ class TestFindFilesWithExclusions:
         found = FileFinder().find_files_by_extensions(tmp_path)
         assert found == sorted(found)
 
+    def test_file_and_symlink_to_it_are_one_file(self, tmp_path):
+        """Otherwise each link in it is reported once per name."""
+        page = tmp_path / 'page.html'
+        page.write_text('x', encoding='utf-8')
+        try:
+            (tmp_path / 'alias.html').symlink_to(page)
+        except OSError:
+            pytest.skip('symlinks cannot be created here')
+
+        assert FileFinder().find_files_by_extensions(tmp_path) == [
+            page.resolve()]
+
     def test_symlinked_folder_is_not_followed(self, tmp_path):
         """As with glob('**/*') before: a link to a folder is not entered."""
         build_tree(tmp_path)

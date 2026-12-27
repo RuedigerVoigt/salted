@@ -190,6 +190,8 @@ class FileFinder:
         logger.debug('Found %s files', len(files_to_check))
         if num_excluded:
             logger.debug('Left out %s excluded files', num_excluded)
-        # The walk order depends on the file system; a sorted list makes
-        # the run the same everywhere.
-        return sorted(files_to_check)
+        # A set, as a symlink and its target resolve to the same file: it
+        # would be read twice and each of its links reported twice. The walk
+        # order depends on the file system; a sorted list makes the run the
+        # same everywhere.
+        return sorted(set(files_to_check))
