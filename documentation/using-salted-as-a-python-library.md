@@ -33,7 +33,7 @@ This starts the check. By default the results will be displayed on the command l
 
 `salted.Salted()` reads `salted-linkcheck.ini` from the **current working directory** if there is one, just like the command line tool. To read another file, pass its path: `salted.Salted(config_path='path/to/config.ini')`. Attributes you set afterwards override the values from the file.
 
-A config file that salted finds on its own may only point inside its own folder (see [Using a Configuration File](use-a-config-file.md)). That restriction does not apply to attributes you set: your program is trusted input.
+A config file that salted finds on its own may only point inside its own folder (see [Using a Configuration File](use-a-config-file.md)). That restriction does not apply to attributes you set or to a path you pass to `check()`: your program is trusted input. It does apply to `check(checker.searchpath)` if the value comes from such a file.
 
 ## Settings
 

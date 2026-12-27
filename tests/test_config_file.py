@@ -9,10 +9,11 @@ Source: https://github.com/RuedigerVoigt/salted
 """
 
 import pathlib
+import sys
 
 import pytest
 
-from salted import Salted
+from salted import Salted, command_line
 from salted.err import ConfigFileError
 from salted.user_agents import get_user_agent, list_presets
 
@@ -307,6 +308,100 @@ class TestAutodiscoveredConfigPathJail:
         checker.cache_file = str(outside / "chosen.sqlite3")
         checker.check_parameters()
         assert checker.cache_file == str(outside / "chosen.sqlite3")
+
+    def test_same_value_set_by_the_operator_is_allowed(
+            self, tmp_path, monkeypatch):
+        """What counts is who set the value, not how it reads."""
+        outside = str(tmp_path / "chosen.sqlite3")
+        work = tmp_path / "work"
+        work.mkdir()
+        self._write_config(work, f"[CACHE]\ncache_file = {outside}\n")
+        monkeypatch.chdir(work)
+
+        checker = Salted()
+        checker.cache_file = outside
+        checker.check_parameters()
+
+    @pytest.fixture
+    def private(self, tmp_path, monkeypatch):
+        """Run in work/, next to a folder private/ with a broken link."""
+        folder = tmp_path / "private"
+        folder.mkdir()
+        (folder / "a.html").write_text(
+            '<a href="secret.html">x</a>', encoding='utf-8')
+        (tmp_path / "work").mkdir()
+        monkeypatch.chdir(tmp_path / "work")
+        return folder
+
+    @pytest.mark.parametrize('value', [
+        '../private', '../private/a.html', '"../private"', "'../private'",
+        '"../private'])
+    def test_searchpath_outside_the_config_folder_is_refused(
+            self, private, capsys, value):
+        """Also in quotes, which are removed before the path is used."""
+        self._write_config(pathlib.Path.cwd(), f"[FILES]\nsearchpath = {value}\n")
+
+        checker = Salted()
+        with pytest.raises(ConfigFileError, match='points outside'):
+            checker.check(checker.searchpath)
+        assert 'secret' not in capsys.readouterr().out
+
+    @pytest.mark.parametrize('value', ['.', 'docs', '"docs"', 'docs/a.html'])
+    def test_searchpath_inside_the_config_folder_is_allowed(
+            self, private, capsys, value):
+        docs = pathlib.Path.cwd() / 'docs'
+        docs.mkdir()
+        (docs / 'a.html').write_text('<a href="gone.html">x</a>', encoding='utf-8')
+        self._write_config(pathlib.Path.cwd(), f"[FILES]\nsearchpath = {value}\n")
+
+        checker = Salted()
+        checker.check(checker.searchpath)
+        assert 'gone.html' in capsys.readouterr().out
+
+    @pytest.mark.skipif(sys.platform == 'win32',
+                        reason='no quotes in file names on Windows')
+    def test_quotes_stay_part_of_the_other_paths(self, private):
+        """They are not removed on use, so the check must not do it either.
+
+        Otherwise it would look at report.md, while salted writes through
+        the symlink named report.md" to a file outside the folder.
+        """
+        pathlib.Path('report.md"').symlink_to(private / 'target.md')
+        self._write_config(
+            pathlib.Path.cwd(), '[TEMPLATE]\nwrite_to = report.md"\n')
+
+        with pytest.raises(ConfigFileError, match='points outside'):
+            Salted().check_parameters()
+
+    def test_path_passed_to_check_is_not_confined(self, private, capsys):
+        """The caller chose it, even if the config names the same path."""
+        self._write_config(
+            pathlib.Path.cwd(), "[FILES]\nsearchpath = ../private\n")
+
+        Salted().check('../private')
+        assert 'secret.html' in capsys.readouterr().out
+
+    @pytest.mark.parametrize('arguments', [
+        ['-i', '../private'], ['--config', 'salted-linkcheck.ini']])
+    def test_command_line_lifts_the_restriction(
+            self, private, capsys, monkeypatch, arguments):
+        self._write_config(
+            pathlib.Path.cwd(), "[FILES]\nsearchpath = ../private\n")
+        monkeypatch.setattr('sys.argv', ['salted', *arguments])
+
+        command_line.main()
+        assert 'secret.html' in capsys.readouterr().out
+
+    def test_command_line_refuses_the_config_value(
+            self, private, capsys, monkeypatch):
+        self._write_config(
+            pathlib.Path.cwd(), "[FILES]\nsearchpath = ../private\n")
+        monkeypatch.setattr('sys.argv', ['salted'])
+
+        with pytest.raises(SystemExit) as stopped:
+            command_line.main()
+        assert stopped.value.code == 1
+        assert 'secret' not in capsys.readouterr().out
 
     def test_untouched_defaults_are_not_restricted(self, tmp_path, monkeypatch):
         """Only keys the config file actually sets are confined."""

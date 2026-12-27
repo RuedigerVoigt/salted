@@ -94,6 +94,19 @@ _ATTRIBUTE_SOURCE: Final = 'set as an attribute'
 DEFAULT_TEMPLATE_NAME: Final = 'default.cli.jinja'
 
 
+class _UntrustedPath(str):
+    """A path set by a config file that was merely found, not named."""
+
+
+def _strip_quotes(path: str) -> str:
+    """Remove quotes left around a path.
+
+    On Windows a trailing backslash escapes the closing quote, so
+    "C:\\path\\" arrives with a quote at its end.
+    """
+    return path.strip('"').strip("'")
+
+
 class Salted:
     """Main class for the SALTED link checker.
 
@@ -160,11 +173,10 @@ class Salted:
         # a salted-linkcheck.ini simply found in the working directory. Such
         # a file is not operator input: it can ship with the very content
         # being checked, so the paths it sets are confined to its own folder
-        # (see __enforce_untrusted_path_jail). The value is kept alongside
-        # the name so that a setting the operator later overrides - via a
-        # CLI option or by assigning the attribute when salted is used as a
-        # library - is recognised as deliberate and left alone.
-        self._untrusted_path_settings: dict[str, str] = {}
+        # (see __enforce_untrusted_path_jail). Those values are marked by
+        # their type, _UntrustedPath, so that a setting the operator later
+        # overrides - via a CLI option or by assigning the attribute when
+        # salted is used as a library - is recognised as deliberate.
         self._untrusted_config_dir: pathlib.Path | None = None
         # The config file that was read, if any: the report and the cache
         # must never be written over it.
@@ -249,7 +261,7 @@ class Salted:
         if raw is None:
             return getattr(self, key)
         if autodiscovered:
-            self._untrusted_path_settings[key] = raw
+            return _UntrustedPath(raw)
         return raw
 
     def __enforce_untrusted_path_jail(self) -> None:
@@ -263,43 +275,61 @@ class Salted:
         folder holding the config file, so such a file can only reach what
         the operator already exposed to salted.
 
-        A setting whose value no longer matches what the config file held was
-        overridden by the operator - on the command line or by assigning the
-        attribute through the library API - and is therefore left alone.
+        `searchpath` is confined as well, but in check(): it is an argument
+        there, so the value in the config file may not be used at all.
 
         Raises:
             err.ConfigFileError: If a noted setting resolves outside the
                 folder containing the config file.
         """
-        if not self._untrusted_path_settings or not self._untrusted_config_dir:
-            return
-
-        jail = self._untrusted_config_dir
-        for name, from_config in sorted(self._untrusted_path_settings.items()):
+        for name in ('cache_file', 'template_searchpath', 'write_to'):
             value = getattr(self, name)
-            if str(value) != from_config:
-                # Overridden since the config was read: operator's choice.
-                continue
             # 'cli' is a sentinel meaning stdout, not a filesystem path.
             if name == 'write_to' and str(value) == 'cli':
                 continue
-            try:
-                resolved = pathlib.Path(value).resolve()
-            except (OSError, ValueError, RuntimeError) as exc:
-                msg = (f"Cannot resolve '{name}' from the config file in "
-                       f"{jail}: {value}")
-                logger.error(msg)
-                raise err.ConfigFileError(msg) from exc
-            if resolved != jail and not resolved.is_relative_to(jail):
-                msg = (
-                    f"Refusing '{name} = {value}' from the config file found "
-                    f"in {jail}: it points outside that folder ({resolved}). "
-                    'A configuration file that was not named explicitly may '
-                    'only reference paths inside its own directory. Pass '
-                    '--config to use it deliberately, or set the value on '
-                    'the command line.')
-                logger.error(msg)
-                raise err.ConfigFileError(msg)
+            self.__confine_to_config_folder(name, value)
+
+    def __confine_to_config_folder(self,
+                                   name: str,
+                                   value: str | pathlib.Path) -> None:
+        """Refuse a path from an auto-discovered config outside its folder.
+
+        Any other value was chosen by the operator - on the command line,
+        by assigning the attribute, or as the argument of check() - and is
+        left alone, even if it reads the same as the one in the config file.
+
+        Args:
+            name: The option name, used in error messages.
+            value: The path that is about to be used.
+
+        Raises:
+            err.ConfigFileError: If the path resolves outside the folder
+                containing the config file, or cannot be resolved.
+        """
+        jail = self._untrusted_config_dir
+        if jail is None or not isinstance(value, _UntrustedPath):
+            return
+        # The path to check must be the one that is used. Only _run_check
+        # removes quotes: '"../x"' would otherwise pass as a folder inside
+        # the jail named '"..'. The other settings are used as they are.
+        used = _strip_quotes(value) if name == 'searchpath' else value
+        try:
+            resolved = pathlib.Path(used).resolve()
+        except (OSError, ValueError, RuntimeError) as exc:
+            msg = (f"Cannot resolve '{name}' from the config file in "
+                   f"{jail}: {value}")
+            logger.error(msg)
+            raise err.ConfigFileError(msg) from exc
+        if not resolved.is_relative_to(jail):
+            msg = (
+                f"Refusing '{name} = {value}' from the config file found "
+                f"in {jail}: it points outside that folder ({resolved}). "
+                'A configuration file that was not named explicitly may '
+                'only reference paths inside its own directory. Pass '
+                '--config to use it deliberately, or set the value on '
+                'the command line.')
+            logger.error(msg)
+            raise err.ConfigFileError(msg)
 
     def __parse_configfile(self, config_path: pathlib.Path | None = None) -> None:
         """Parse configuration file and overwrite defaults with its settings.
@@ -412,7 +442,7 @@ class Salted:
             self.dont_check_again_within_hours = self._from_config(
                 cache, 'dont_check_again_within_hours', target)
         if 'FILES' in cfg.sections():
-            self.__parse_files_section(cfg['FILES'], target)
+            self.__parse_files_section(cfg['FILES'], target, autodiscovered)
         if 'TEMPLATE' in cfg.sections():
             template = cfg['TEMPLATE']
             self.template_searchpath = self.__adopt_path_setting(
@@ -427,17 +457,20 @@ class Salted:
 
     def __parse_files_section(self,
                               files: configparser.SectionProxy,
-                              target: pathlib.Path) -> None:
+                              target: pathlib.Path,
+                              autodiscovered: bool) -> None:
         """Apply the [FILES] section of a config file.
 
         Args:
             files: The [FILES] section.
             target: Path to the config file, used in error messages.
+            autodiscovered: True if the config file was merely found.
 
         Raises:
             err.ConfigFileError: If a value violates the parameter rules.
         """
-        self.searchpath = files.get('searchpath', self.searchpath)  # type: ignore[arg-type]
+        self.searchpath = self.__adopt_path_setting(
+            files, 'searchpath', autodiscovered)
         self.file_types = self._from_config(files, 'file_types', target)
         # No path jail for the exclusions (unlike the settings handled by
         # __adopt_path_setting): they can only ever *reduce* what salted
@@ -540,6 +573,7 @@ class Salted:
         """
         start_time = time.monotonic()
         self.check_parameters()
+        self.__confine_to_config_folder('searchpath', searchpath)
         parser.log_html_backend()
 
         # check might be reused with the same salted object. Therefore
@@ -674,12 +708,8 @@ class Salted:
             searchpath: Path to a file or folder to check for links.
             start_time: Monotonic start timestamp, for runtime statistics.
         """
-        # Normalize path: strip quotes and resolve
-        # This handles cases like 'C:\path\"' where trailing backslash
-        # escapes the quote on Windows
         if isinstance(searchpath, str):
-            # Strip leading/trailing quotes that may have been preserved
-            searchpath = searchpath.strip('"').strip("'")
+            searchpath = _strip_quotes(searchpath)
 
         # Expand path as otherwise a relative path will not be rewritten
         # in output:

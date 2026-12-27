@@ -2,12 +2,17 @@
 
 ## Version 2.0.1 (unreleased)
 
+### Security
+
+* A `salted-linkcheck.ini` that salted finds in the working directory can no longer set a `searchpath` outside its own folder. It could make salted read files elsewhere and list their links and mail addresses in the report. If your own config does this, pass it with `--config` or set the path with `-i`. [Details](documentation/use-a-config-file.md)
+
 ### Improvements
 
 * Checking many links on several domains is faster: links of different domains now take turns. The delay between requests to the same domain (`--domain_delay`) is unchanged.
 
 ### Bug fixes
 
+* A path set on the command line was refused if such a config file contained the same path outside its folder.
 * Links with `//` in the path, or with empty, repeated or unsorted query parameters, were requested in a changed form. On some servers a working link was therefore reported as dead, or a dead one as fine. Path and query are now requested as written.
 * A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.
 

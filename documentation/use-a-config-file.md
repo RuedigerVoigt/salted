@@ -18,17 +18,17 @@ When you pass a config file with `--config`, salted treats any problem with it a
 
 ### Auto-discovered config files may only point inside their own folder
 
-A config file that salted simply *finds* in the working directory is not necessarily something you wrote: it can ship with the very content you are checking, for example in a repository you cloned. Such a file is therefore restricted — the path settings `template_searchpath`, `write_to`, and `cache_file` must resolve **inside the folder holding the config file**. A value pointing outside it stops the run with a clear message.
+A config file that salted simply *finds* in the working directory is not necessarily something you wrote: it can ship with the very content you are checking, for example in a repository you cloned. Such a file is therefore restricted — the path settings `searchpath`, `template_searchpath`, `write_to`, and `cache_file` must resolve **inside the folder holding the config file**. A value pointing outside it stops the run with a clear message.
 
-This matters because those settings are powerful. `template_searchpath` combined with `template_name` decides which file is loaded as a template, and Jinja2 renders a file that contains no template syntax as its own content — so an unrestricted value could copy an SSH key or a `.env` file straight into the report. `write_to` and `cache_file` decide where salted writes.
+This matters because those settings are powerful. `template_searchpath` combined with `template_name` decides which file is loaded as a template, and Jinja2 renders a file that contains no template syntax as its own content — so an unrestricted value could copy an SSH key or a `.env` file straight into the report. `write_to` and `cache_file` decide where salted writes. `searchpath` decides whose links and mail addresses end up in the report, and salted sends requests to those links.
 
 The restriction applies **only** to a config file that was auto-discovered, and only to keys that file actually sets. It does not apply when you:
 
 * name the file yourself with `--config` (you opted into it),
-* set the value on the command line (e.g. `--write_to /tmp/report.md`), or
-* assign the attribute when using salted as a library.
+* set the value on the command line (e.g. `-i ../docs` or `--write_to /tmp/report.md`), or
+* assign the attribute, or pass the path to `check()`, when using salted as a library.
 
-So a project can still ship a config that points at its own template folder, while a config file you did not write cannot reach the rest of your filesystem.
+So a project can still ship a config that points at its own template folder, while a config file you did not write cannot point salted at the rest of your filesystem. Symbolic links are not covered: a link to a *file* inside the checked folder is followed, even without a config file.
 
 ## Parameters / Initializing
 
@@ -37,9 +37,9 @@ All versions of salted use the same parameters. Their categories are only import
 Values are validated with the same rules regardless of whether they are set on the command line, in a config file, or as attributes when salted is used as a Python library. An invalid value in a config file raises a `ConfigFileError` naming the file; on the command line salted exits with a message naming the option; an attribute raises `InvalidSettingError` when `check()` starts.
 
 * **Category "FILES":**
-  * `searchpath`: Path to file or folder to check (default: current working directory)
+  * `searchpath`: Path to file or folder to check (default: current working directory). In an auto-discovered config file this path must stay inside that file's own folder (see above).
   * `file_types`: Choose which types of files to check. Values can be 'supported' (all formats known to salted), 'html', 'tex', or 'markdown'.
-  * `exclude_paths`: accepts a comma-separated list of files and folders that will not be scanned (like `vendor, drafts/wip.html`). An excluded file is not scanned, so the links in it are not checked; an excluded folder is skipped together with everything below it, without being walked. A link from a checked file *into* an excluded file is still verified, including its `#fragment`. Entries are literal paths — not glob patterns — and each may be absolute or relative to the directory salted was called from (**not** relative to the `searchpath`). Backslashes are part of the path, so Windows paths can be written as usual (`C:\site\vendor`); wrap a path containing a comma in double quotes. Unlike `template_searchpath`, `write_to` and `cache_file`, this key is *not* restricted to the config file's own folder in an auto-discovered file: an exclusion can only ever reduce what salted reads, never point it at something new.
+  * `exclude_paths`: accepts a comma-separated list of files and folders that will not be scanned (like `vendor, drafts/wip.html`). An excluded file is not scanned, so the links in it are not checked; an excluded folder is skipped together with everything below it, without being walked. A link from a checked file *into* an excluded file is still verified, including its `#fragment`. Entries are literal paths — not glob patterns — and each may be absolute or relative to the directory salted was called from (**not** relative to the `searchpath`). Backslashes are part of the path, so Windows paths can be written as usual (`C:\site\vendor`); wrap a path containing a comma in double quotes. Unlike `searchpath`, `template_searchpath`, `write_to` and `cache_file`, this key is *not* restricted to the config file's own folder in an auto-discovered file: an exclusion can only ever reduce what salted reads, never point it at something new.
 * **Category "BEHAVIOR":**
   * `num_workers` defaults to automatic, which lets salted choose how many workers to start. You can set a specific number of workers (must be 1 or higher — other values raise a `ConfigFileError`). *This is not depended on the number of cores your system has, but more so dependent on the number of URLs to check!* Once a worker has sent a request it awaits the answer and meanwhile other workers can check other URLs. For example: A machine with 4 cores on a standard home connection should work fine with 32 or more workers.
   * `timeout`: The number of seconds to wait for a server to answer the request. This is necessary as some servers do not answer and a single one of those would block the check. This defaults to 5 seconds and must be at least 1.
