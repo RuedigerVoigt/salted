@@ -72,7 +72,7 @@ The schema version is independent of salted's version.
 
 `findings` is one flat list with one entry per occurrence: a dead link that stands in three files is three findings. They are ordered by kind, as in the table, and then by file.
 
-Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_links` run) and `file`: the file it stands in, relative to the checked folder with forward slashes on every operating system — or, with `--base_url`, that URL followed by the relative path.
+Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_links` run) and `file`: the file it stands in, relative to the checked folder with forward slashes on every operating system — or, with `--base_url`, that URL followed by the relative path. Bytes in a file name that are not valid UTF-8 are shown percent-encoded, for example `caf%E9.html`.
 
 | `kind` | `fails_run` | Fields | Meaning |
 |---|---|---|---|

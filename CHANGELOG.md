@@ -1,5 +1,11 @@
 # Changelog for salted
 
+## Version 2.0.1 (unreleased)
+
+### Bug fixes
+
+* A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.
+
 ## Version 2.0.0 (2026-12-15)
 
 Salted now also checks the internal links of HTML files, finds many more links in Markdown, can leave out files and folders, and can write its report as JSON for tools and AI agents. It is also safer to run on documents you did not write. Several defaults changed: read the breaking changes before you update a CI pipeline.

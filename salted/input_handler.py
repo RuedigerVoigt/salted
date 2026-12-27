@@ -79,7 +79,7 @@ class InputHandler:
             if size_bytes > limit_bytes:
                 size_mb = size_bytes / (1024 * 1024)
                 self.db.log_file_access_error(
-                    str(path_to_file),
+                    database_io.storable_path(path_to_file),
                     f'file too large ({size_mb:.1f} MB, limit {self.max_file_size_mb} MB)')
                 return None
             try:
@@ -91,19 +91,19 @@ class InputHandler:
                     content = code.read()
         except FileNotFoundError:
             self.db.log_file_access_error(
-                str(path_to_file), 'file not found')
+                database_io.storable_path(path_to_file), 'file not found')
         except PermissionError:
             self.db.log_file_access_error(
-                str(path_to_file), 'permission error')
+                database_io.storable_path(path_to_file), 'permission error')
         except TimeoutError:
             self.db.log_file_access_error(
-                str(path_to_file), 'system timeout')
+                database_io.storable_path(path_to_file), 'system timeout')
         except BlockingIOError:
             self.db.log_file_access_error(
-                str(path_to_file), 'blocking IO')
+                database_io.storable_path(path_to_file), 'blocking IO')
         except Exception as unexpected:  # pylint: disable=W0703
             self.db.log_file_access_error(
-                str(path_to_file), str(unexpected))
+                database_io.storable_path(path_to_file), str(unexpected))
         return content
 
     def _handle_internal_link(self,
@@ -134,7 +134,7 @@ class InputHandler:
         finding = self.internal_checker.check_link(file_path, url, base_href)
         if finding is not None:
             self.db.log_internal_link_finding(
-                str(file_path), url, linktext,
+                database_io.storable_path(file_path), url, linktext,
                 reason=finding[0], is_error=finding[1])
         return True
 
@@ -214,7 +214,8 @@ class InputHandler:
             self.db.log_malformed_url(url)
             self.cnt['malformed_urls'] += 1
 
-        return [str(file_path), hostname, url, normalized_url, linktext]
+        return [database_io.storable_path(file_path), hostname, url,
+                normalized_url, linktext]
 
     def handle_found_urls(self,
                           file_path: pathlib.Path,
@@ -253,11 +254,12 @@ class InputHandler:
             elif scheme == 'mailto':
                 addresses = self.parser.extract_mails_from_mailto(url)
                 if not addresses:
-                    mailto_found.append((str(file_path), url, '', 0))
+                    mailto_found.append((database_io.storable_path(file_path), url, '', 0))
                 else:
                     for address in addresses:
                         valid = 1 if mail_check.is_email(address) else 0
-                        mailto_found.append((str(file_path), url, address, valid))
+                        mailto_found.append(
+                            (database_io.storable_path(file_path), url, address, valid))
             elif self._handle_internal_link(file_path, url, linktext,
                                             base_href):
                 pass
@@ -316,9 +318,10 @@ class InputHandler:
         for value, description in doi_list:
             field = doi_format.parse_doi_field(value)
             dois_found.append(
-                (str(file_path), field.doi, description, int(field.well_formed)))
+                (database_io.storable_path(file_path), field.doi, description,
+                 int(field.well_formed)))
             if field.well_formed and field.outdated:
-                outdated.append((str(file_path), value.strip(),
+                outdated.append((database_io.storable_path(file_path), value.strip(),
                                  doi_format.RECOMMENDED_PREFIX + field.doi,
                                  description))
         # In case of a bibliography that can be a very long list.
@@ -366,14 +369,14 @@ class InputHandler:
             if not parser.PYBTEX_AVAILABLE:
                 self.cnt['bib_files_skipped'] += 1
                 self.db.log_file_access_error(
-                    str(file_path), parser.MISSING_PYBTEX_MSG)
+                    database_io.storable_path(file_path), parser.MISSING_PYBTEX_MSG)
                 return None, None
             try:
                 url_list, doi_list = self.parser.extract_links_from_bib(content)
                 return url_list, doi_list
             except Exception as e:
                 self.db.log_file_access_error(
-                    str(file_path), f'BibTeX parse error: {e}')
+                    database_io.storable_path(file_path), f'BibTeX parse error: {e}')
                 return None, None
 
         extractor_name = self._url_extractors.get(suffix)

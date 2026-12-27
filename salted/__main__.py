@@ -768,7 +768,9 @@ class Salted:
         # base_url when set, otherwise relative to the checked folder (its
         # parent for a single file).
         display = json_report.PathDisplay(
-            str(path if path.is_dir() else path.parent), self.base_url)
+            database_io.storable_path(
+                path if path.is_dir() else path.parent),
+            self.base_url)
 
         # Scan and prune for both directory and single-file modes
         if not files_to_check:
@@ -928,7 +930,7 @@ class Salted:
         report = json_report.build_report(
             mem_instance,
             version=self.VERSION,
-            searchpath=str(searchpath),
+            searchpath=database_io.storable_path(searchpath),
             statistics=json_report.statistics_from(statistics),
             failure_counts=failures,
             raise_for_dead_links=self.raise_for_dead_links,

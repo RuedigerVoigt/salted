@@ -9,6 +9,8 @@ Released under the Apache License 2.0
 """
 
 import logging
+import pathlib
+import re
 import sys
 
 from salted import doi_format, memory_instance
@@ -18,6 +20,38 @@ logger = logging.getLogger(__name__)
 # Report text for a link userprovided cannot normalize, e.g. one without a
 # host, with an invalid port, or longer than it accepts.
 MALFORMED_URL_REASON = 'Malformed URL - not checked'
+
+_SURROGATES = re.compile('[\ud800-\udfff]')
+
+
+def storable_path(path: str | pathlib.Path) -> str:
+    """Return a path as text that SQLite can store and a report can show.
+
+    Python represents bytes in a file name that are not valid UTF-8 as lone
+    surrogates. Those cannot be encoded, so storing one raises
+    UnicodeEncodeError. Such a byte is percent-encoded instead (%E9), as in
+    a URL. Not with a backslash: Windows reads that as a folder separator.
+    Any other lone surrogate (possible in Windows file names) is
+    percent-encoded as the three bytes UTF-8 would use for it.
+
+    The result is for storage and display only: use the original path to
+    access the file.
+
+    Args:
+        path: The path to a file or folder.
+
+    Returns:
+        The path as a string, unchanged unless it contains surrogates.
+    """
+    def escape(match: re.Match[str]) -> str:
+        code = ord(match.group())
+        if 0xdc80 <= code <= 0xdcff:
+            return f'%{code - 0xdc00:02X}'
+        return ''.join(
+            f'%{byte:02X}'
+            for byte in match.group().encode('utf-8', 'surrogatepass'))
+
+    return _SURROGATES.sub(escape, str(path))
 
 
 class DatabaseIO:
