@@ -1,4 +1,4 @@
-# SALTED — Python Link Checker for HTML, Markdown & TeX
+# SALTED — Python Link Checker for HTML, Markdown, TeX & BibTeX
 
 ![Supported Python Versions](https://img.shields.io/pypi/pyversions/salted)
 ![Last commit](https://img.shields.io/github/last-commit/RuedigerVoigt/salted)

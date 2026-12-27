@@ -78,7 +78,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='salted',
         description=f"""Salted is an extremely fast link checker.
-        It works with HTML, Markdown and TeX files.
+        It works with HTML, Markdown, TeX and BibTeX files.
         It checks external links and - for HTML files - internal links.
         You are using version {salted.__version__}.""",
         epilog="For more information see: https://github.com/RuedigerVoigt/salted"
