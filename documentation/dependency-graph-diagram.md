@@ -27,7 +27,7 @@ flowchart TD
     pyyaml["PyYAML<br/>3.1"]:::optional
     salted["salted<br/>2.0.0"]
     soupsieve["soupsieve<br/>1.6.1"]
-    tqdm["tqdm<br/>4.70.1"]
+    tqdm["tqdm<br/>4.70.2"]
     typing-extensions["typing_extensions<br/>4.0.0"]
     userprovided["userprovided<br/>3.1.0"]
     yarl["yarl<br/>1.25.1"]
@@ -54,7 +54,7 @@ flowchart TD
     salted -- ">=3.1.6" --> jinja2
     salted -. ">=6.2.1" .-> lxml
     salted -. ">=0.26.1" .-> pybtex
-    salted -- ">=4.70.1" --> tqdm
+    salted -- ">=4.70.2" --> tqdm
     salted -- ">=3.1.0,<4" --> userprovided
     tqdm -- "any" --> colorama
     yarl -- ">=2.0" --> idna
