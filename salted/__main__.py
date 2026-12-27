@@ -18,7 +18,6 @@ from collections import Counter
 from typing import Any, Final
 
 import compatibility
-from userprovided import err as user_err
 from userprovided import url as user_url
 from userprovided.parameters import separated_string_to_set
 
@@ -43,23 +42,8 @@ logger = logging.getLogger(__name__)
 
 
 def _normalize_url_set(raw: set[str] | None) -> set[str]:
-    """Return a set of URLs in a normalized form suitable for matching.
-
-    Normalization ensures entries in ignore lists match the same canonical
-    form used when queueing URLs for checks.
-    """
-    if not raw:
-        return set()
-    normalized: set[str] = set()
-    for u in raw:
-        try:
-            normalized.add(user_url.normalize_url(u))
-        except user_err.QueryKeyConflict:
-            normalized.add(user_url.normalize_url(u, do_not_change_query_part=True))
-        except Exception:
-            # If normalization fails unexpectedly, keep original entry
-            normalized.add(u)
-    return normalized
+    """Return a set of URLs in the form UrlCheck compares links in."""
+    return {url_check.comparison_form(url) for url in raw or ()}
 
 
 def _file_identity(path: pathlib.Path) -> tuple[int, int] | None:
@@ -808,7 +792,7 @@ class Salted:
 
         # ##### START CHECKS #####
 
-        # Normalize ignore list to align with normalized URLs in the queue
+        # Entries match links whatever the order of the query parameters
         normalized_ignores = _normalize_url_set(self.ignore_urls)
 
         urls = url_check.UrlCheck(

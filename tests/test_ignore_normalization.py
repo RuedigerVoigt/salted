@@ -4,7 +4,9 @@
 Tests that ignore_urls are normalized before being used for matching.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import pytest
 
 import salted
 
@@ -67,3 +69,25 @@ def test_ignore_entry_that_cannot_be_normalized_is_kept_as_written():
     from salted.__main__ import _normalize_url_set
     assert _normalize_url_set({'foo', 'https://example.com:99999/'}) == {
         'foo', 'https://example.com:99999/'}
+
+
+@pytest.mark.parametrize('entry', [
+    'https://example.com/?b=2&a=1', 'https://example.com/?a=1&b=2'])
+def test_entry_matches_whatever_the_query_order(tmp_path, entry):
+    """Links are requested as written, but ignored in any query order."""
+    page = tmp_path / 'index.html'
+    page.write_text(
+        '<a href="https://example.com/?b=2&amp;a=1">ignored</a>'
+        '<a href="https://example.com/?z=1&amp;c=2">checked</a>',
+        encoding='utf-8')
+    checker = salted.Salted()
+    checker.quiet = True
+    checker.cache_file = tmp_path / 'cache.sqlite3'
+    checker.write_to = tmp_path / 'report.txt'
+    checker.ignore_urls = {entry}
+
+    with patch('salted.url_check.UrlCheck.head_request',
+               new_callable=AsyncMock, return_value=200) as head:
+        checker.check(page)
+
+    head.assert_awaited_once_with('https://example.com/?z=1&c=2')

@@ -245,30 +245,39 @@ class TestHandleFoundUrls:
 
         assert handler.cnt['links_found'] == 1
         saved_links = db_mock.save_found_links.call_args[0][0]
-        # Normalized URL should have sorted query params
-        assert 'a=1' in saved_links[0][3]  # normalized URL
+        # The query is requested as written, not sorted
+        assert saved_links[0][3] == 'https://example.com/page?b=2&a=1'
 
-    @patch('salted.input_handler.userprovided.url.normalize_url')
-    def test_handle_found_urls_query_key_conflict(self, mock_normalize):
-        """Test handling QueryKeyConflict during normalization"""
-        from userprovided.err import QueryKeyConflict
+    @pytest.mark.parametrize('rest', [
+        '/a//b',
+        '//a',
+        '/web/2020/http://x.example/',
+        '/a;p=1//b',
+        '/?flag&x=1',
+        '/?x=&y=2',
+        '/?b=1&a=2',
+        '/?a=1&a=1',
+        '/?a=1&a=2',
+        '/a%2Fb?q=a+b%20c',
+        '',
+    ])
+    def test_path_and_query_are_requested_as_written(self, rest):
+        """A server may answer differently to any other spelling."""
+        url = f'https://example.com{rest}'
+        assert InputHandler._normalize(url) == url
 
-        db_mock = Mock(spec=database_io.DatabaseIO)
-        handler = InputHandler(db_mock)
-
-        # First call raises exception, second call succeeds
-        mock_normalize.side_effect = [
-            QueryKeyConflict('Duplicate keys'),
-            'https://example.com/normalized'
-        ]
-
-        url_list = [['https://example.com/page?key=1&key=2', 'Duplicate']]
-
-        handler.handle_found_urls(pathlib.Path('test.html'), url_list)
-
-        # Should call normalize twice: once normally, once with do_not_change_query_part
-        assert mock_normalize.call_count == 2
-        assert handler.cnt['links_found'] == 1
+    @pytest.mark.parametrize('url, expected', [
+        ('https://example.com/a//b#one', 'https://example.com/a//b'),
+        ('HTTPS://Example.COM/A?B=c', 'https://example.com/A?B=c'),
+        ('https://example.com:443/a', 'https://example.com/a'),
+        ('http://example.com:8080/a//b', 'http://example.com:8080/a//b'),
+        ('https://user:pw@example.com/a//b', 'https://example.com/a//b'),
+        ('http://[2001:DB8::1]:80/a//b', 'http://[2001:db8::1]/a//b'),
+        ('  https://example.com/a//b ', 'https://example.com/a//b'),
+    ])
+    def test_differences_without_effect_are_normalized(self, url, expected):
+        """These still count as one link and are checked once."""
+        assert InputHandler._normalize(url) == expected
 
     @pytest.mark.parametrize('url', [
         'http://:8080/',                  # no host, only a port

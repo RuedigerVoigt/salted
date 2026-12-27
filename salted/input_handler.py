@@ -140,7 +140,12 @@ class InputHandler:
 
     @staticmethod
     def _normalize(url: str) -> str | None:
-        """Return the normalized form of url, or None if it is malformed.
+        """Return the form of url to request, or None if it is malformed.
+
+        Only changes that cannot lead to another resource are made: scheme
+        and host in lower case, no default port, credentials or fragment.
+        Path and query stay as written. normalize_url also collapses '//'
+        and sorts and prunes the query, but a server may tell those apart.
 
         Args:
             url: The link target as the parser read it from the document.
@@ -150,13 +155,12 @@ class InputHandler:
             because it has no host or its port is not a number in range.
         """
         try:
-            try:
-                return userprovided.url.normalize_url(url)
-            except userprovided.err.QueryKeyConflict:
-                return userprovided.url.normalize_url(
-                    url, do_not_change_query_part=True)
+            normalized = userprovided.url.normalize_url(
+                url, do_not_change_query_part=True)
         except ValueError:
             return None
+        path = urllib.parse.urlsplit(url.strip()).path
+        return urllib.parse.urlsplit(normalized)._replace(path=path).geturl()
 
     @staticmethod
     def _scheme_and_host(url: str) -> tuple[str, str | None]:

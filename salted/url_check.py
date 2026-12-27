@@ -17,14 +17,36 @@ from typing import Final
 import aiohttp
 from aiohttp import ClientTimeout
 from tqdm.asyncio import tqdm  # type: ignore
+from userprovided import err as user_err
 from userprovided import ip as ip_check
-from userprovided.url import extract_domain
+from userprovided.url import extract_domain, normalize_url
 
 from salted import database_io, err
 from salted.checker_base import AsyncCheckerBase
 from salted.rate_limiter import DomainRateLimiter
 
 logger = logging.getLogger(__name__)
+
+
+def comparison_form(url: str) -> str:
+    """Return a form of the URL suitable to match it with ignore_urls.
+
+    An entry shall match whatever the order of its query parameters. The
+    result is for comparisons only: it may not be the same resource, so it
+    must never be requested.
+
+    Args:
+        url: The URL to normalize.
+
+    Returns:
+        The normalized URL, or the URL unchanged if it is malformed.
+    """
+    try:
+        return normalize_url(url)
+    except user_err.QueryKeyConflict:
+        return normalize_url(url, do_not_change_query_part=True)
+    except ValueError:
+        return url
 
 
 class UrlCheck(AsyncCheckerBase):
@@ -52,7 +74,8 @@ class UrlCheck(AsyncCheckerBase):
             workers: Number of async worker coroutines, or 'automatic' to
                 auto-size based on URL count.
             timeout_sec: Request timeout in seconds.
-            ignore_urls: Set of URLs to skip during checking.
+            ignore_urls: Set of URLs to skip during checking, each in its
+                comparison_form.
             domain_delay: Minimum delay in seconds between requests to the
                 same domain. Set to 0 to disable.
             ignore_domains: Set of hostnames to skip entirely.
@@ -212,7 +235,7 @@ class UrlCheck(AsyncCheckerBase):
         Returns:
             True if the URL should be skipped, False otherwise.
         """
-        if url in self.ignore_urls:
+        if self.ignore_urls and comparison_form(url) in self.ignore_urls:
             self.cnt['ignored_urls'] += 1
             return True
 

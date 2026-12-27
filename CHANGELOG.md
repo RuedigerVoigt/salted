@@ -8,6 +8,7 @@
 
 ### Bug fixes
 
+* Links with `//` in the path, or with empty, repeated or unsorted query parameters, were requested in a changed form. On some servers a working link was therefore reported as dead, or a dead one as fine. Path and query are now requested as written.
 * A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.
 
 ## Version 2.0.0 (2026-12-15)

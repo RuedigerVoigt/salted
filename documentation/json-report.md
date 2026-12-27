@@ -93,7 +93,7 @@ Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_li
 * **HTML**, also HTML written into Markdown: character references in the attribute are decoded (`&amp;` becomes `&`), and spaces and control characters around it are removed (`href="#intro "` becomes `#intro`), as a browser reads it.
 * **TeX** links are taken as written, **BibTeX** `url` fields as pybtex reads them.
 
-A tool that fixes a link should therefore search the file for `url` and, where that finds nothing, for the spellings these rules turn into it. The text as written and its line number are planned as additional fields in a later schema version. `normalized_url` is the form salted requested.
+A tool that fixes a link should therefore search the file for `url` and, where that finds nothing, for the spellings these rules turn into it. The text as written and its line number are planned as additional fields in a later schema version. `normalized_url` is the form salted requested: scheme and host in lower case, without fragment, default port and credentials. Path and query are as in `url`.
 
 The new location of a permanent redirect is not part of schema 1.0; it is planned as an additional field in 1.1. Line numbers are not reported yet.
 
