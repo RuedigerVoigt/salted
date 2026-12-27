@@ -2,6 +2,10 @@
 
 ## Version 2.0.1 (unreleased)
 
+### Improvements
+
+* Checking many links on several domains is faster: links of different domains now take turns. The delay between requests to the same domain (`--domain_delay`) is unchanged.
+
 ### Bug fixes
 
 * A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.

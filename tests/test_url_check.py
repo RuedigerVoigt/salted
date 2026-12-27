@@ -5,13 +5,14 @@ Unit Tests for URL Checking functionality in SALTED
 Focuses on testing previously untested components with mocking.
 """
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
 from aiohttp import ClientResponse
 
-from salted import database_io, url_check
+from salted import database_io, memory_instance, url_check
 
 
 @pytest.fixture
@@ -616,3 +617,57 @@ class TestWorkersWithoutProgressBar:
             await url_checker._distribute_work(
                 [('https://a.example/',), ('https://b.example/',)], 2)
         assert sorted(processed) == ['https://a.example/', 'https://b.example/']
+
+
+class TestQueueOrder:
+    """Domains take turns, so workers do not all wait for the same delay."""
+
+    @staticmethod
+    def _order(checker, urls):
+        queue = asyncio.Queue()
+        checker._fill_queue([(url,) for url in urls], queue)
+        return [queue.get_nowait() for _ in range(queue.qsize())]
+
+    def test_domains_take_turns(self, url_checker):
+        assert self._order(url_checker, [
+            'https://a.example/1', 'https://a.example/2', 'https://a.example/3',
+            'https://b.example/1',
+            'https://c.example/1', 'https://c.example/2',
+        ]) == [
+            'https://a.example/1', 'https://b.example/1', 'https://c.example/1',
+            'https://a.example/2', 'https://c.example/2',
+            'https://a.example/3']
+
+    def test_subdomains_count_as_one_domain(self, url_checker):
+        """They share the delay, so they must share a turn as well."""
+        assert self._order(url_checker, [
+            'https://a.blog.example/', 'https://b.blog.example/',
+            'https://other.example/',
+        ]) == [
+            'https://a.blog.example/', 'https://other.example/',
+            'https://b.blog.example/']
+
+    def test_urls_without_domain_are_kept(self, url_checker):
+        """No domain (empty or an error) must not lose a URL."""
+        urls = ['http://.../', 'http://8.8.8.8/x', 'https://a.example/',
+                'no-url']
+        assert sorted(self._order(url_checker, urls)) == sorted(urls)
+
+    def test_order_from_the_database(self, url_checker):
+        """The database returns URLs grouped by host; the queue does not."""
+        mem = memory_instance.MemoryInstance()
+        try:
+            db = database_io.DatabaseIO(mem, quiet=True)
+            db.save_found_links([
+                ['f.html', host, f'https://{host}/{i}', f'https://{host}/{i}', 'x']
+                for host in ('a.example', 'b.example') for i in range(3)])
+            mem.generate_indices()
+            urls = [row[0] for row in db.urls_to_check()]
+        finally:
+            mem.tear_down_in_memory_db()
+
+        order = self._order(url_checker, urls)
+
+        assert sorted(order) == sorted(urls)
+        hosts = [url.split('/')[2] for url in order]
+        assert all(first != second for first, second in zip(hosts, hosts[1:]))

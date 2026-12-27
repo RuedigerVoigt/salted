@@ -18,6 +18,7 @@ import aiohttp
 from aiohttp import ClientTimeout
 from tqdm.asyncio import tqdm  # type: ignore
 from userprovided import ip as ip_check
+from userprovided.url import extract_domain
 
 from salted import database_io, err
 from salted.checker_base import AsyncCheckerBase
@@ -299,14 +300,44 @@ class UrlCheck(AsyncCheckerBase):
     def _fill_queue(self,
                     items: list,
                     queue: asyncio.Queue) -> None:
-        """Enqueue the URL from each result tuple.
+        """Enqueue the URL from each result tuple, domains taking turns.
+
+        The database returns the URLs sorted, i.e. grouped by host. In that
+        order the workers would all take URLs of the same domain and wait
+        for its delay, while no other domain is checked.
 
         Args:
             items: List of tuples whose first element is the URL to validate.
             queue: Async queue the workers consume from.
         """
+        seen: Counter = Counter()
+        rounds: list[tuple[int, str]] = []
         for entry in items:
-            queue.put_nowait(entry[0])
+            url = entry[0]
+            domain = self.__delay_domain(url)
+            rounds.append((seen[domain], url))
+            seen[domain] += 1
+        # The sort is stable: within a round the order stays as it was.
+        rounds.sort(key=lambda item: item[0])
+        for _, url in rounds:
+            queue.put_nowait(url)
+
+    def __delay_domain(self,
+                       url: str) -> str:
+        """Return the domain whose delay applies to the URL.
+
+        Args:
+            url: The URL to check.
+
+        Returns:
+            The domain as the rate limiter sees it, so subdomains count as
+            one domain. Empty if there is none; such URLs are not delayed.
+        """
+        try:
+            return extract_domain(
+                url, drop_subdomain=self.rate_limiter.drop_subdomain)
+        except ValueError:
+            return ''
 
     def check_urls(self) -> None:
         """Process all URLs that are not assumed as valid in the cache.
