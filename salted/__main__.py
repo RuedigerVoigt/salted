@@ -642,7 +642,7 @@ class Salted:
             logger.info('Base folder: %s', path)
             found = filesearch.find_files_by_extensions(
                 path, suffixes=suffixes, exclude=excluded_paths)
-            if not found:
+            if not found and not filesearch.links_outside:
                 logger.warning(
                     'No supported files in this folder or its subfolders.')
             return found
@@ -662,6 +662,20 @@ class Salted:
         supported = ', '.join(sorted(filesearch.SUPPORTED_SUFFIX))
         raise err.InvalidSettingError(
             f"File format of {path} not supported (supported: {supported}).")
+
+    @staticmethod
+    def _log_links_outside(db: database_io.DatabaseIO,
+                           links: list[pathlib.Path]) -> None:
+        """Log symbolic links out of the checked folder as unread files.
+
+        Args:
+            db: The database of the run.
+            links: The links FileFinder left out (links_outside).
+        """
+        for link in links:
+            db.log_file_access_error(
+                database_io.storable_path(link),
+                file_finder.LINK_OUTSIDE_REASON)
 
     def _refuse_overwriting_inputs(
             self,
@@ -814,8 +828,10 @@ class Salted:
                 path if path.is_dir() else path.parent),
             self.base_url)
 
+        self._log_links_outside(db, filesearch.links_outside)
+
         # Scan and prune for both directory and single-file modes
-        if not files_to_check:
+        if not files_to_check and not filesearch.links_outside:
             # _select_files has already said why.
             # A tool reading the JSON report gets one in every run that
             # completes, even an empty one.

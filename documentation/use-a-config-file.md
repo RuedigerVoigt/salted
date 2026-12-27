@@ -28,7 +28,7 @@ The restriction applies **only** to a config file that was auto-discovered, and 
 * set the value on the command line (e.g. `-i ../docs` or `--write_to /tmp/report.md`), or
 * assign the attribute, or pass the path to `check()`, when using salted as a library.
 
-So a project can still ship a config that points at its own template folder, while a config file you did not write cannot point salted at the rest of your filesystem. Symbolic links are not covered: a link to a *file* inside the checked folder is followed, even without a config file.
+So a project can still ship a config that points at its own template folder, while a config file you did not write cannot point salted at the rest of your filesystem. Symbolic links do not get around this: see [Symbolic links](running-salted-from-the-cli.md#symbolic-links).
 
 ## Parameters / Initializing
 

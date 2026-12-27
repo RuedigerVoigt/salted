@@ -9,6 +9,7 @@
 ### Security
 
 * A `salted-linkcheck.ini` that salted finds in the working directory can no longer set a `searchpath` outside its own folder. It could make salted read files elsewhere and list their links and mail addresses in the report. If your own config does this, pass it with `--config` or set the path with `-i`. [Details](documentation/use-a-config-file.md)
+* A symbolic link to a file outside the checked folder is no longer followed. It could bring links and mail addresses from any file you can read into the report. The report lists it under FILE ACCESS ERRORS, which fails a run with `--raise_for_dead_links`. If you link such files on purpose, check a folder that contains both, or add the link to `--exclude_paths`. [Details](documentation/running-salted-from-the-cli.md#symbolic-links)
 
 ### Improvements
 
@@ -20,6 +21,7 @@
 * A path set on the command line was refused if such a config file contained the same path outside its folder.
 * Working links were reported as dead if the server answers 404 or 410 to a HEAD request but not to a normal one, as kaggle.com does. A link now only counts as dead if a normal (GET) request fails as well. The same second request is made after the answers 400 and 501.
 * If the checked folder contains a file and a symbolic link to it, the file is no longer checked and reported twice.
+* A symbolic link that leads to itself aborted the whole run with Python 3.11 and 3.12.
 * Links with `//` in the path, or with empty, repeated or unsorted query parameters, were requested in a changed form. On some servers a working link was therefore reported as dead, or a dead one as fine. Path and query are now requested as written.
 * A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.
 

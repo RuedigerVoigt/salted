@@ -117,6 +117,14 @@ Notes:
 * An entry that matches nothing is not an error, but salted logs a warning — that way a typo does not silently check what you meant to skip.
 * This works at the *file* level, unlike `--ignore_urls` and `--ignore_domains`, which still read the file and only skip individual links.
 
+## Symbolic links
+
+The checked folder is a boundary, because its content may come from someone else, for example a repository you cloned:
+
+* A symbolic link to a **file inside** the checked folder is followed. The file is checked once, however many names it has.
+* A symbolic link to a **file outside** of it is not followed. The report lists it under FILE ACCESS ERRORS, and it fails a run with `--raise_for_dead_links`, because its links were not checked. If you link such files on purpose, check a folder that contains both, or name the link with `-i`. To leave the link out, add it to `--exclude_paths`.
+* A symbolic link to a **folder** is not followed.
+
 ## Quiet mode for CI pipelines
 
 salted prints progress messages (number of URLs to check, cache hits, etc.) and progress bars to stderr, the report to stdout. So stdout carries only the report even without `--quiet`: `salted -i ./homepage/ > report.txt` gives a clean file. To keep the progress output out of a CI log as well:

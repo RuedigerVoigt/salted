@@ -13,7 +13,12 @@ import pathlib
 
 import pytest
 
-from salted.file_finder import FileFinder, separated_paths_to_set
+import salted
+from salted.file_finder import (
+    LINK_OUTSIDE_REASON,
+    FileFinder,
+    separated_paths_to_set,
+)
 
 
 def build_tree(root: pathlib.Path) -> None:
@@ -287,6 +292,101 @@ class TestFindFilesWithExclusions:
 
         assert FileFinder().find_files_by_extensions(tmp_path) == [
             page.resolve()]
+
+    @pytest.fixture
+    def outside(self, tmp_path, monkeypatch):
+        """A folder site/ with a link to a file next to it; returns the link.
+
+        Simulated where symlinks cannot be created (Windows without the
+        privilege), so the behavior is tested everywhere.
+        """
+        (tmp_path / 'private.md').write_text(
+            '[x](mailto:secret@example.com)', encoding='utf-8')
+        site = tmp_path / 'site'
+        (site / 'sub').mkdir(parents=True)
+        link = site / 'sub' / 'link.md'
+        try:
+            link.symlink_to(tmp_path / 'private.md')
+        except OSError:
+            link.write_text('not the real content', encoding='utf-8')
+            real_resolve = pathlib.Path.resolve
+
+            def resolve(path, *args, **kwargs):
+                if path.name == 'link.md':
+                    path = tmp_path / 'private.md'
+                return real_resolve(path, *args, **kwargs)
+
+            monkeypatch.setattr(pathlib.Path, 'resolve', resolve)
+        return link
+
+    def test_link_to_a_file_outside_is_left_out(self, tmp_path, outside):
+        finder = FileFinder()
+        site = tmp_path / 'site'
+        assert finder.find_files_by_extensions(site) == []
+        assert finder.links_outside == [outside]
+        # Nothing is outside if the folder contains both; no stale entries.
+        assert finder.find_files_by_extensions(tmp_path) == [
+            (tmp_path / 'private.md').resolve()]
+        assert finder.links_outside == []
+
+    def test_link_to_a_file_outside_can_be_excluded(self, tmp_path, outside):
+        finder = FileFinder()
+        assert finder.find_files_by_extensions(
+            tmp_path / 'site',
+            exclude=finder.resolve_exclusions({str(outside)})) == []
+        assert finder.links_outside == []
+
+    @pytest.mark.parametrize('with_other_file', [True, False])
+    @pytest.mark.parametrize('report_format', ['text', 'json'])
+    def test_link_to_a_file_outside_is_reported(
+            self, tmp_path, outside, with_other_file, report_format):
+        """Never read, but never passed over in silence either."""
+        if with_other_file:
+            (tmp_path / 'site' / 'a.md').write_text('x', encoding='utf-8')
+        checker = salted.Salted()
+        checker.quiet = True
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.report_format = report_format
+        checker.write_to = tmp_path / 'report.out'
+        checker.raise_for_dead_links = True
+
+        with pytest.raises(salted.err.DeadLinksException,
+                           match='1 file.s. could not be checked'):
+            checker.check(tmp_path / 'site')
+        report = checker.write_to.read_text(encoding='utf-8')
+        assert 'sub/link.md' in report
+        assert LINK_OUTSIDE_REASON in report
+        assert 'secret' not in report
+        assert 'private.md' not in report
+
+    def test_link_named_directly_is_checked(self, tmp_path, outside):
+        """The user chose it, so it is no surprise where it leads."""
+        checker = salted.Salted()
+        checker.quiet = True
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.write_to = tmp_path / 'report.txt'
+        checker.check(outside)
+        assert 'secret@example.com' in checker.write_to.read_text(
+            encoding='utf-8')
+
+    def test_file_that_cannot_be_resolved_is_kept(self, tmp_path, monkeypatch):
+        """It is then reported as unreadable instead of ending the run.
+
+        Before Python 3.13 resolve() raises for a symlink to itself.
+        """
+        (tmp_path / 'loop.md').write_text('x', encoding='utf-8')
+        (tmp_path / 'ok.md').write_text('x', encoding='utf-8')
+        base = tmp_path.resolve()
+        real_resolve = pathlib.Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            if path.name == 'loop.md':
+                raise RuntimeError('Symlink loop')
+            return real_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, 'resolve', resolve)
+        assert FileFinder().find_files_by_extensions(base) == [
+            base / 'loop.md', base / 'ok.md']
 
     def test_symlinked_folder_is_not_followed(self, tmp_path):
         """As with glob('**/*') before: a link to a folder is not entered."""

@@ -17,6 +17,11 @@ from userprovided.parameters import separated_string_to_set
 
 logger = logging.getLogger(__name__)
 
+# Report text for a file that is not read because it is a symbolic link to a
+# place outside the checked folder.
+LINK_OUTSIDE_REASON: Final = (
+    'not checked: symbolic link to a file outside the checked folder')
+
 
 def separated_paths_to_set(raw: str | None) -> set[str] | None:
     """Parse a comma-separated list of file system paths into a set.
@@ -47,7 +52,10 @@ class FileFinder:
 
     def __init__(self) -> None:
         """Initialize the FileFinder with the set of supported file suffixes."""
-        return
+        # Files the last search found, but left out because they are links
+        # to a place outside the searched folder. For the report: links in
+        # them stay unchecked.
+        self.links_outside: list[pathlib.Path] = []
 
     def is_supported_format(self,
                             filepath: pathlib.Path) -> bool:
@@ -139,6 +147,11 @@ class FileFinder:
         Searches the base folder and all its subfolders recursively. An
         excluded folder is not entered at all.
 
+        The base folder is a boundary: a symbolic link to a file outside it
+        is not returned, but noted in links_outside. The checked content may
+        come from someone else, and such a link would bring links from any
+        readable file into the report.
+
         Matching is case-insensitive, so a folder holding 'INDEX.HTML' or
         'Notes.Md' is searched as expected.
 
@@ -160,6 +173,8 @@ class FileFinder:
         wanted = {suffix.lower() for suffix in suffixes}
 
         files_to_check = []
+        self.links_outside = []
+        boundary = pathlib.Path(path_to_base_folder).resolve()
         num_excluded = 0
         # os.walk instead of glob('**/*'): an excluded folder is removed from
         # the walk before it is entered, so excluding node_modules spares
@@ -180,11 +195,21 @@ class FileFinder:
             for name in filenames:
                 if pathlib.Path(name).suffix.lower() not in wanted:
                     continue
-                resolved = pathlib.Path(dirpath, name).resolve()
+                found = pathlib.Path(dirpath, name)
+                try:
+                    resolved = found.resolve()
+                except (OSError, RuntimeError):
+                    # A symlink that leads to itself, before Python 3.13.
+                    # Kept, so it is reported as a file that could not be
+                    # read, as it is on newer versions.
+                    resolved = found
                 # Still needed: an excluded file, a file in an excluded
                 # searchpath, or a symlink into an excluded folder.
                 if self.is_excluded(resolved, exclude):
                     num_excluded += 1
+                    continue
+                if not resolved.is_relative_to(boundary):
+                    self.links_outside.append(found)
                     continue
                 files_to_check.append(resolved)
         logger.debug('Found %s files', len(files_to_check))
