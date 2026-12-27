@@ -7,7 +7,7 @@
 [![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://www.ruediger-voigt.eu/coverage/salted/index.html)
 
 <p align="center">
-  <img src="documentation/salted-v2-logo.png" alt="Salted v2 logo" width="380">
+  <img src="https://github.com/RuedigerVoigt/salted/raw/2eeda4eaaa20cd5c18e6f3202b213638fcbe8056/documentation/salted-v2-logo.png" alt="Salted v2 logo" width="380">
 </p>
 
 SALTED is a fast, async Python link checker for HTML, Markdown, TeX, and BibTeX files. It detects broken hyperlinks, uses a local cache to avoid rechecking. It is a command line application and integrates into CI/CD pipelines. It can be run on Windows, Linux and Mac.
@@ -50,7 +50,7 @@ linkcheck = salted.Salted()
 linkcheck.check('./homepage/')
 ```
 Two runs in a row (i.e. one full check and one using the cache):
-![SALTED link checker running two passes: first full check, then cache hit](https://github.com/RuedigerVoigt/salted/raw/main/documentation/salted-2.1.0.gif)
+![SALTED link checker running two passes: first full check, then cache hit](https://github.com/RuedigerVoigt/salted/raw/2eeda4eaaa20cd5c18e6f3202b213638fcbe8056/documentation/salted-2.1.0.gif)
 
 Salted automatically recognizes supported file formats by their extension (i.e. `htm`, `html`, `md`, `tex`, and `bib`).
 
