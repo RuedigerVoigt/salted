@@ -5,6 +5,7 @@
 ### Breaking changes
 
 * With `--raise_for_dead_links`, a link to a host that does not exist now fails the run. If your documents link to hosts that only exist in your own network, add them to `--ignore_domains`. Placeholders ending in `.example`, `.invalid`, `.localhost` or `.test` do not fail a run, and neither does a DNS server that cannot be reached. In the [JSON report](documentation/json-report.md), such links have the new kind `host_not_found` instead of `exception` (schema 1.1).
+* `--file_types` now also applies to a single file named with `-i`. It used to be ignored there. A file of another type is skipped with a warning, and the run succeeds without checking anything. Remove `file_types` from the command or config file if you want such files checked.
 
 ### Security
 

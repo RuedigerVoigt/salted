@@ -620,7 +620,10 @@ class Salted:
                       path: pathlib.Path,
                       filesearch: file_finder.FileFinder,
                       suffixes: set | None) -> list[pathlib.Path]:
-        """Determine which files to check, honoring the exclusion list.
+        """Determine which files to check, honoring both filters.
+
+        The filters are file_types and exclude_paths. Both also apply to a
+        single file.
 
         Args:
             path: The resolved searchpath: either a folder or a single file.
@@ -656,6 +659,11 @@ class Salted:
                 logger.warning(
                     'The file to check (%s) is on the exclusion list: '
                     'nothing to check.', path)
+                return []
+            if suffixes and path.suffix.lower() not in suffixes:
+                logger.warning(
+                    "The file to check (%s) is not covered by file_types = "
+                    "'%s': nothing to check.", path, self.file_types)
                 return []
             return [path]
 

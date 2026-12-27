@@ -107,7 +107,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--file_types",
         choices=sorted(parameter_rules.FILE_TYPES),
-        help="Choose which kind of files will be checked.")
+        help=("Choose which kind of files will be checked. 'tex' "
+              "includes BibTeX (.bib) files. Also applies to a single file "
+              "named with -i."))
 
     parser.add_argument(
         "-w", "--num_workers",

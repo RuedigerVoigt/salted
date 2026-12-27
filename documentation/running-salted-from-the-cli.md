@@ -35,6 +35,7 @@ options:
                         File or Folder to check (default: current working directory)
   --file_types {supported,html,tex,markdown}
                         Choose which kind of files will be checked. 'tex' includes BibTeX (.bib) files.
+                        Also applies to a single file named with -i.
   -w, --num_workers <num>
                         The number of workers to use in parallel (default: automatic)
   --timeout <seconds>   Number of seconds to wait for an answer of a server (default: 5, minimum: 1).

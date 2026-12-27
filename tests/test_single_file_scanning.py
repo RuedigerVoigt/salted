@@ -7,6 +7,8 @@ Tests to ensure single-file scanning enqueues URLs (regression guard).
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 import salted
 
 
@@ -170,6 +172,36 @@ def test_excluded_file_named_as_searchpath_is_honored(tmp_path):
         checker.check(file_path)  # returns early, does not raise
 
     assert FakeUrlCheck.last_urls is None
+
+
+@pytest.mark.parametrize('name, file_types, checked', [
+    ('a.html', 'markdown', False),
+    ('a.md', 'html', False),
+    ('refs.bib', 'html', False),
+    ('a.md', 'markdown', True),
+    ('A.HTM', 'html', True),
+    ('a.tex', 'tex', True),
+    ('a.html', 'supported', True),
+])
+def test_file_types_apply_to_a_file_named_as_searchpath(
+        tmp_path, caplog, name, file_types, checked):
+    """Like the exclusion list: skipped with a warning, not checked anyway."""
+    page = tmp_path / name
+    page.write_text(
+        "<a href='https://example.com/'>x</a> [x](https://example.com/) "
+        "\\url{https://example.com/}", encoding='utf-8')
+    FakeUrlCheck.last_urls = None
+
+    with patch('salted.__main__.url_check.UrlCheck', FakeUrlCheck):
+        checker = salted.Salted()
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.file_types = file_types
+        checker.raise_for_dead_links = True
+        checker.check(page)
+
+    assert bool(FakeUrlCheck.last_urls) is checked
+    assert (f"is not covered by file_types = '{file_types}'"
+            in caplog.text) is not checked
 
 
 def test_exclusion_of_an_unrelated_path_changes_nothing(tmp_path):
