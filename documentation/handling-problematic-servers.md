@@ -4,6 +4,10 @@ Servers might block you if you send too many requests in a certain amount of tim
 
 However, some servers block bots in general fearing automated access might be with malicious intent. This often includes link checkers although having working links pointing to their pages helps their SEO. Salted also mainly uses HEAD requests which do not load the full webpage, but only the headers. (Full requests are used as backup, but even then only a part is read.)
 
+**Servers that do not support HEAD requests**
+
+Some servers answer a HEAD request with an error although the page works. If the answer is 400, 404, 405, 410 or 501, salted therefore requests the link again with GET, after waiting for `domain_delay`, and only that second answer counts. The report states how often this was necessary.
+
 **Using Browser User Agents**
 
 Some websites block user agents that do not match a browser. Salted provides easy-to-use presets:
@@ -32,7 +36,7 @@ linkcheck.check('./homepage/')
 
 **Blocked is not dead**
 
-Only the status codes 404 (Not Found) and 410 (Gone) count as a dead link. A 403 (Forbidden) often means that the server blocks bots while the page works in a browser. salted lists such links under EXCEPTIONS, like timeouts and rate limits (429), and they do not fail a run with `--raise_for_dead_links`. Check them by hand or try a browser user agent.
+Only the status codes 404 (Not Found) and 410 (Gone) count as a dead link, and only if a GET request gets them, too. A 403 (Forbidden) often means that the server blocks bots while the page works in a browser. salted lists such links under EXCEPTIONS, like timeouts and rate limits (429), and they do not fail a run with `--raise_for_dead_links`. Check them by hand or try a browser user agent.
 
 **Requests to internal addresses**
 

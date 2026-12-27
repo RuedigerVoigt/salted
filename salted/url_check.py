@@ -55,6 +55,11 @@ class UrlCheck(AsyncCheckerBase):
 
     MAX_REDIRECTS: Final[int] = 3
     REDIRECT_CODES: Final[tuple] = (301, 302, 303, 307, 308)
+    # Answers to HEAD that are only believed if GET gets them as well. Some
+    # servers do not support HEAD and say so with 405 or 501, others with
+    # 400 or even 404 (kaggle.com, 2026-12). 403 is left out on purpose: GET
+    # rarely helps, and the server is probably blocking us already.
+    CONFIRM_WITH_GET: Final[tuple] = (400, 404, 405, 410, 501)
 
     def __init__(self,
                  user_agent: str,
@@ -150,8 +155,9 @@ class UrlCheck(AsyncCheckerBase):
         """Send an HTTP HEAD request to check the URL.
 
         The HTTP HEAD method requests headers but not the page body,
-        reducing server load and network traffic. Falls back to GET
-        if HEAD is not supported (405 Method Not Allowed).
+        reducing server load and network traffic. An answer in
+        CONFIRM_WITH_GET may only mean that the server does not support
+        HEAD, so the URL is requested again with GET, and that counts.
 
         Args:
             url: The URL to check.
@@ -164,12 +170,14 @@ class UrlCheck(AsyncCheckerBase):
                                     headers=self.headers,
                                     raise_for_status=False,
                                     timeout=ClientTimeout(total=self.timeout)) as response:
-            # If server doesn't support HEAD (405 Method Not Allowed), fall back to GET
-            if response.status == 405:
-                # Count how often a full GET was needed
-                self.cnt['neededFullRequest'] += 1
-                return await self.__get_with_safe_redirects(url)
-            return response.status
+            status = response.status
+        if status not in self.CONFIRM_WITH_GET:
+            return status
+        # Count how often a full GET was needed
+        self.cnt['neededFullRequest'] += 1
+        # A second request to the same domain, so its delay applies again.
+        await self.rate_limiter.wait_if_needed(url)
+        return await self.__get_with_safe_redirects(url)
 
     async def __get_with_safe_redirects(self,
                                         url: str) -> int:

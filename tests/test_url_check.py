@@ -35,7 +35,7 @@ def url_checker(mock_db):
 
 
 class TestHeadRequestFallback:
-    """Test our HEAD → GET fallback logic (the performance fix)."""
+    """HEAD is tried first; GET confirms answers HEAD may get wrong."""
 
     @pytest.mark.asyncio
     async def test_head_request_success(self, url_checker):
@@ -52,61 +52,69 @@ class TestHeadRequestFallback:
             mock_session.head.assert_called_once()
             mock_session.get.assert_not_called()  # No fallback needed
 
-    @pytest.mark.asyncio
-    async def test_head_request_405_fallback(self, url_checker):
-        """Test HEAD returns 405 → falls back to GET (our fix!)."""
-        mock_head_response = AsyncMock(spec=ClientResponse)
-        mock_head_response.status = 405  # Method Not Allowed
-
-        mock_get_response = AsyncMock(spec=ClientResponse)
-        mock_get_response.status = 200  # GET works fine
-
-        with patch.object(url_checker, 'session') as mock_session:
-            mock_session.head.return_value.__aenter__.return_value = mock_head_response
-            mock_session.get.return_value.__aenter__.return_value = mock_get_response
-
-            status = await url_checker.head_request("https://no-head-support.com")
-
-            assert status == 200
-            mock_session.head.assert_called_once()
-            mock_session.get.assert_called_once()  # Fallback triggered
-            # Ensure fallback counter was incremented
-            assert url_checker.cnt['neededFullRequest'] == 1
+    @staticmethod
+    async def _request(checker, head, get):
+        """Return the result of head_request and the mocked session."""
+        with patch.object(checker, 'session') as session:
+            session.head.return_value.__aenter__.return_value = _response(head)
+            if isinstance(get, Exception):
+                session.get.return_value.__aenter__.side_effect = get
+            else:
+                session.get.return_value.__aenter__.return_value = _response(get)
+            return await checker.head_request('https://example.com/'), session
 
     @pytest.mark.asyncio
-    async def test_head_request_405_fallback_also_fails(self, url_checker):
-        """Test HEAD returns 405 → GET fallback also returns error."""
-        mock_head_response = AsyncMock(spec=ClientResponse)
-        mock_head_response.status = 405
+    @pytest.mark.parametrize('head', [400, 404, 405, 410, 501])
+    @pytest.mark.parametrize('get', [200, 404, 503])
+    async def test_get_decides(self, url_checker, head, get):
+        """Some servers answer HEAD with an error although the page works."""
+        status, session = await self._request(url_checker, head, get)
 
-        mock_get_response = AsyncMock(spec=ClientResponse)
-        mock_get_response.status = 404  # GET also fails
-
-        with patch.object(url_checker, 'session') as mock_session:
-            mock_session.head.return_value.__aenter__.return_value = mock_head_response
-            mock_session.get.return_value.__aenter__.return_value = mock_get_response
-
-            status = await url_checker.head_request("https://broken.com")
-
-            assert status == 404
-            mock_session.head.assert_called_once()
-            mock_session.get.assert_called_once()
-
+        assert status == get
+        session.head.assert_called_once()
+        session.get.assert_called_once()
+        assert url_checker.cnt['neededFullRequest'] == 1
 
     @pytest.mark.asyncio
-    async def test_head_request_other_error_no_fallback(self, url_checker):
-        """Test HEAD returns non-405 error → no fallback."""
-        mock_response = AsyncMock(spec=ClientResponse)
-        mock_response.status = 404  # Not found, but not method not allowed
+    @pytest.mark.parametrize('head', [301, 302, 403, 429, 500, 503])
+    async def test_other_answers_are_final(self, url_checker, head):
+        """403 and 429 above all: do not bother a server that blocks us."""
+        status, session = await self._request(url_checker, head, 200)
 
-        with patch.object(url_checker, 'session') as mock_session:
-            mock_session.head.return_value.__aenter__.return_value = mock_response
+        assert status == head
+        session.get.assert_not_called()
+        assert url_checker.cnt['neededFullRequest'] == 0
 
-            status = await url_checker.head_request("https://not-found.com")
+    @pytest.mark.asyncio
+    async def test_unconfirmed_404_is_not_dead(self, url_checker, mock_db):
+        """If GET gets no answer the link is an exception, not dead."""
+        with patch.object(url_checker, 'session') as session:
+            session.head.return_value.__aenter__.return_value = _response(404)
+            session.get.return_value.__aenter__.side_effect = TimeoutError
+            await url_checker.validate_url('https://example.com/')
 
-            assert status == 404
-            mock_session.head.assert_called_once()
-            mock_session.get.assert_not_called()  # No fallback for 404
+        mock_db.log_error.assert_not_called()
+        mock_db.log_exception.assert_called_once_with(
+            'https://example.com/', 'Timeout')
+
+    @pytest.mark.asyncio
+    async def test_get_waits_for_the_domain_delay(self, url_checker):
+        """HEAD and GET are two requests to the same domain."""
+        calls = []
+        url_checker.rate_limiter.wait_if_needed = AsyncMock(
+            side_effect=lambda url: calls.append('wait'))
+        with patch.object(url_checker, 'session') as session:
+            session.head.side_effect = lambda *a, **k: (
+                calls.append('head'), MagicMock(
+                    __aenter__=AsyncMock(return_value=_response(404)),
+                    __aexit__=AsyncMock(return_value=False)))[1]
+            session.get.side_effect = lambda *a, **k: (
+                calls.append('get'), MagicMock(
+                    __aenter__=AsyncMock(return_value=_response(200)),
+                    __aexit__=AsyncMock(return_value=False)))[1]
+            await url_checker.validate_url('https://example.com/')
+
+        assert calls == ['wait', 'head', 'wait', 'get']
 
 
 def _response(status, location=None):

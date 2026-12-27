@@ -13,6 +13,7 @@
 ### Bug fixes
 
 * A path set on the command line was refused if such a config file contained the same path outside its folder.
+* Working links were reported as dead if the server answers 404 or 410 to a HEAD request but not to a normal one, as kaggle.com does. A link now only counts as dead if a normal (GET) request fails as well. The same second request is made after the answers 400 and 501.
 * Links with `//` in the path, or with empty, repeated or unsorted query parameters, were requested in a changed form. On some servers a working link was therefore reported as dead, or a dead one as fine. Path and query are now requested as written.
 * A file or folder name that is not valid UTF-8 aborted the whole run. This can happen on Linux with names from old archives that use another encoding such as Latin-1. Such a file is now checked like any other, and the report shows the invalid bytes percent-encoded (`%E9`). Names with accents or other non-English characters in UTF-8 were never affected.
 
