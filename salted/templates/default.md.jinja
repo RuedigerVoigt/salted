@@ -1,3 +1,5 @@
+{#- Whitespace: every block tag strips what stands before it ({%-), so only the
+    line breaks after a tag reach the report. Keep that when editing. -#}
 ---
 title: Results of Linkcheck
 ---
@@ -5,141 +7,158 @@ title: Results of Linkcheck
 generated: {{ statistics.timestamp }}
 
 Found {{ statistics.num_links }} links which had {{ statistics.num_distinct }} distinct targets.
-{% if statistics.num_cached %}
+{%- if statistics.num_cached %}
+
 {{ statistics.num_cached }} of those were still valid in the cache and not checked again.
-{% endif %}
-{% if statistics.num_checked %}
+{%- endif %}
+{%- if statistics.num_checked %}
+
 Checked {{ statistics.num_checked }} target{{ 's' if statistics.num_checked != 1 else '' }} in {{ statistics.time_to_check }} seconds.
 This averages to {{ statistics.checks_per_second }} checks/second.
-{% endif %}
+{%- endif %}
 
-{% if statistics.needed_full_request > 0 %}
+{%- if statistics.needed_full_request > 0 %}
+
 {{ statistics.needed_full_request }} times ({{ statistics.percentage_full_request }} %) a HEAD request was insufficient.
-{% endif %}
+{%- endif %}
 
-{% if statistics.num_checked %}
+{%- if statistics.num_checked %}
+
 {{ statistics.num_fine }} of the {{ statistics.num_checked }} checked targets are fine.
-{% endif %}
+{%- endif %}
 
-{% if access_errors %}
+{%- if access_errors %}
+
 # FILE ACCESS ERRORS
-
-{% for error in access_errors %}
+{%- for error in access_errors %}{{ '\n' if loop.first }}
 * {{ error.path | md_cell }} ({{ error.problem | md_cell }})
-{% endfor %}
-{% endif %}
+{%- endfor %}
+{%- endif %}
 
 # PERMANENT ERRORS
-{% if not permanent %}
+{%- if not permanent %}
+
 No permanent errors found!
-{% else %}
+{%- else %}
+
    HTTP status code     Meaning
 -------------------     --------------
 404                     Not Found
 410                     Gone
 
-{% for result in permanent %}
+{%- for result in permanent %}
+
 **{{ result.path | md_cell }}** ({{result.num_errors}})
 
 |code| URL and link text |
 |--:|:------------------|
-{% for url in result.defects -%}
+{%- for url in result.defects %}
 |{{ url[2] | md_cell }} | [{{ url[0] | md_cell }}]({{ url[0] | md_url }})|
 | | {{ url[1] | md_cell }} |
-{% endfor %}
+{%- endfor %}
 
-{% endfor %}
-{% endif %}
+{%- endfor %}
+{%- endif %}
 
-{% if statistics.check_internal_links and statistics.num_internal_checked > 0 %}
+{%- if statistics.check_internal_links and statistics.num_internal_checked > 0 %}
+
 # INTERNAL LINKS (LOCAL FILES)
 
 Checked {{ statistics.num_internal_checked }} internal link{{ 's' if statistics.num_internal_checked != 1 else '' }} against the local filesystem; {{ statistics.num_internal_fine }} fine.
 
-{% if internal_links %}
-{% for result in internal_links %}
+{%- if internal_links %}
+{%- for result in internal_links %}
+
 **{{ result.path | md_cell }}** ({{ result.num_findings }})
 
 |finding| link and link text |
 |------:|:------------------|
-{% for link in result.findings -%}
+{%- for link in result.findings %}
 |{{ link[2] | md_cell }} | {{ link[0] | md_cell }}|
 | | {{ link[1] | md_cell }} |
-{% endfor %}
-{% endfor %}
-{% endif %}
-{% endif %}
+{%- endfor %}
+{%- endfor %}
+{%- endif %}
+{%- endif %}
 
 # PERMANENT REDIRECTS
-{% if not redirects %}
+{%- if not redirects %}
+
 No permanent redirects found!
-{% else %}
-{% for result in redirects %}
+{%- else %}
+{%- for result in redirects %}
+
 **{{ result.path | md_cell }}** ({{result.num_redirects}})
 
 |code| URL and link text |
 |--:|:------------------|
-{% for url in result.redirects -%}
+{%- for url in result.redirects %}
 |{{ url[2] | md_cell }} | [{{ url[0] | md_cell }}]({{ url[0] | md_url }})|
 | | {{ url[1] | md_cell }} |
-{% endfor %}
-{% endfor %}
-{% endif %}
+{%- endfor %}
+{%- endfor %}
+{%- endif %}
 
 # EXCEPTIONS
-{% if not exceptions %}
+{%- if not exceptions %}
+
 No exceptions during the crawl!
-{% else %}
-{% for result in exceptions %}
+{%- else %}
+{%- for result in exceptions %}
+
 **{{ result.path | md_cell }}** ({{result.num_exceptions}})
 
 |exception| URL and link text |
 |------:|:------------------|
-{% for url in result.exceptions -%}
+{%- for url in result.exceptions %}
 |{{ url[2] | md_cell }} | [{{ url[0] | md_cell }}]({{ url[0] | md_url }})|
 | | {{ url[1] | md_cell }} |
-{% endfor %}
-{% endfor %}
-{% endif %}
+{%- endfor %}
+{%- endfor %}
+{%- endif %}
 
-{% if statistics.num_dois %}
+{%- if statistics.num_dois %}
+
 # DOIs
 
 Found {{ statistics.num_dois }} DOI{{ 's' if statistics.num_dois != 1 else '' }} in BibTeX files and checked {{ 'their' if statistics.num_dois != 1 else 'its' }} format.
-{% if statistics.num_confirmed_dois %}
+{%- if statistics.num_confirmed_dois %}
 {{ statistics.num_confirmed_dois }} {{ 'are' if statistics.num_confirmed_dois != 1 else 'is' }} confirmed as registered, as a doi.org link to {{ 'them' if statistics.num_confirmed_dois != 1 else 'it' }} works.
-{% endif %}
-{% endif %}
-{% if malformed_dois %}
+{%- endif %}
+{%- endif %}
+{%- if malformed_dois %}
+
 # MALFORMED DOIs
 
 {{ statistics.num_malformed_dois }} DOI{{ 's' if statistics.num_malformed_dois != 1 else '' }} {{ 'do' if statistics.num_malformed_dois != 1 else 'does' }} not have the form `10.<registrant>/<suffix>`:
 
-{% for entry in malformed_dois %}
+{%- for entry in malformed_dois %}{{ '\n' if loop.first }}
 * **{{ entry.path | md_cell }}**: {{ entry.doi | md_cell }} ({{ entry.description | md_cell }})
-{% endfor %}
-{% endif %}
-{% if outdated_doi_links %}
+{%- endfor %}
+{%- endif %}
+{%- if outdated_doi_links %}
+
 # OUTDATED DOI LINKS
 
 These DOIs are written in an older form. The recommended form is `https://doi.org/...`:
 
-{% for entry in outdated_doi_links %}
+{%- for entry in outdated_doi_links %}{{ '\n' if loop.first }}
 * **{{ entry.path | md_cell }}**: {{ entry.found | md_cell }} -> {{ entry.recommended | md_cell }} ({{ entry.description | md_cell }})
-{% endfor %}
-{% endif %}
+{%- endfor %}
+{%- endif %}
 
-{% if mailto_links %}
+{%- if mailto_links %}
+
 # MAILTO LINKS (NOT CHECKED)
 
 > salted only checks HTTP/HTTPS links. Mailto links are listed here for reference.
 > Addresses are checked for basic format only (not empty, looks like an email address) — no DNS lookup or delivery verification is performed.
 
-{% for entry in mailto_links %}
-{% if entry.valid %}
+{%- for entry in mailto_links %}{{ '\n' if loop.first }}
+{%- if entry.valid %}
 * {{ entry.path | md_cell }}: {{ entry.address | md_cell }} ({{ entry.url | md_cell }})
-{% else %}
+{%- else %}
 * {{ entry.path | md_cell }}: **MALFORMED ADDRESS** {{ entry.address | md_cell }} ({{ entry.url | md_cell }})
-{% endif %}
-{% endfor %}
-{% endif %}
+{%- endif %}
+{%- endfor %}
+{%- endif %}{{ '\n' }}

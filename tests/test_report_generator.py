@@ -1289,6 +1289,72 @@ class TestStatisticsSummary:
         assert '1 of the 2 checked targets are fine' in out
 
 
+class TestBlankLines:
+    """Sections are set apart by one blank line, whatever they contain."""
+
+    _DOI = {'path': 'refs.bib', 'doi': '11.1/x', 'description': 'Key: b',
+            'found': 'http://dx.doi.org/10.1/x',
+            'recommended': 'https://doi.org/10.1/x'}
+    _LINK = ('https://example.com/', 'text', 404)
+    _GROUP = {'num_errors': 2, 'defects': [_LINK] * 2,
+              'num_redirects': 2, 'redirects': [_LINK] * 2,
+              'num_exceptions': 2, 'exceptions': [_LINK] * 2,
+              'num_findings': 2, 'findings': [_LINK] * 2}
+    _GROUPS = [dict(_GROUP, path='a.md'), dict(_GROUP, path='b.md')]
+    _SECTIONS = {
+        'access_errors': [{'path': 'c.md', 'problem': 'denied'}] * 2,
+        'permanent': _GROUPS, 'internal_links': _GROUPS,
+        'redirects': _GROUPS, 'exceptions': _GROUPS,
+        'malformed_dois': [_DOI] * 2, 'outdated_doi_links': [_DOI] * 2,
+        'mailto_links': [{'path': 'a.md', 'address': 'x', 'url': 'mailto:x',
+                          'valid': valid} for valid in (True, False)]}
+
+    @classmethod
+    def _render(cls, name: str, sections: tuple, count: int) -> str:
+        """Render with some sections filled and all counters set to count."""
+        env = report_generator.ReportGenerator._build_environment(
+            {'name': name}, 'report.txt')
+        statistics = dict(
+            _FULL_STATISTICS, num_cached=count, num_checked=count,
+            needed_full_request=count, num_dois=count,
+            num_confirmed_dois=count, check_internal_links=True,
+            num_internal_checked=count, num_malformed_dois=count)
+        return env.get_template(name).render(
+            statistics=statistics,
+            **{key: value if key in sections else None
+               for key, value in cls._SECTIONS.items()})
+
+    @pytest.mark.parametrize('name', ['default.cli.jinja', 'default.md.jinja'])
+    @pytest.mark.parametrize('count', [0, 2])
+    @pytest.mark.parametrize('sections', [
+        (), tuple(_SECTIONS), *((key,) for key in _SECTIONS)])
+    def test_no_runs_of_blank_lines(self, name, count, sections):
+        report = self._render(name, sections, count)
+        assert '\n\n\n' not in report
+        assert report == report.strip() + '\n'
+        lines = report.splitlines()
+        for before, line in zip(lines, lines[1:], strict=False):
+            if line.startswith('#####') and not before.startswith('#####'):
+                assert before == '', line
+
+    @pytest.mark.parametrize('sections', [
+        tuple(_SECTIONS), *((key,) for key in _SECTIONS)])
+    def test_markdown_blocks_stay_apart(self, sections):
+        """Without the blank line, Markdown merges a block into the previous.
+
+        A file name right below a table would become a row of it.
+        """
+        lines = self._render('default.md.jinja', sections, 2).splitlines()
+
+        def block(line):
+            return next((mark for mark in ('# ', '|', '* ', '> ')
+                         if line.startswith(mark)), 'text')
+
+        for before, line in zip(lines, lines[1:], strict=False):
+            if before and line:
+                assert block(before) == block(line) != '# ', (before, line)
+
+
 class TestDoiSections:
     """The DOI part of the packaged templates."""
 
