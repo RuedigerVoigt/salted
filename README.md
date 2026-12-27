@@ -50,7 +50,7 @@ linkcheck = salted.Salted()
 linkcheck.check('./homepage/')
 ```
 Two runs in a row (i.e. one full check and one using the cache):
-![SALTED link checker running two passes: first full check, then cache hit](https://github.com/RuedigerVoigt/salted/raw/main/documentation/salted-0.5.2.gif)
+![SALTED link checker running two passes: first full check, then cache hit](https://github.com/RuedigerVoigt/salted/raw/main/documentation/salted-2.1.0.gif)
 
 Salted automatically recognizes supported file formats by their extension (i.e. `htm`, `html`, `md`, `tex`, and `bib`).
 
