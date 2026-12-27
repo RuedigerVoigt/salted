@@ -130,7 +130,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--user_agent",
         type=str,
-        help=f"User agent to identify itself. Use a preset ({presets}) or provide a custom string. (If nothing is set it defaults to: salted / version)",
+        help=(f"User agent to identify itself. Use a preset ({presets}) or "
+              "provide a custom string. (If nothing is set it defaults to: "
+              "salted / version)"),
         metavar="<preset or custom string>"
     )
     parser.add_argument(
@@ -165,7 +167,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--domain_delay",
         type=float,
-        help="Minimum delay in seconds between requests to the same domain (default: 0.25). Set to 0 to disable rate limiting.",
+        help=("Minimum delay in seconds between requests to the same domain "
+              "(default: 0.25). Set to 0 to disable rate limiting."),
         metavar="<seconds>"
     )
     parser.add_argument(

@@ -117,5 +117,9 @@ line-length = 127
 # I: isort, ASYNC: flake8-async, RUF: ruff-native rules.
 select = ["E", "W", "F", "C90", "UP", "B", "I", "ASYNC", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# Browser user agent strings stay on one line: easier to compare and refresh.
+"salted/user_agents.py" = ["E501"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 10

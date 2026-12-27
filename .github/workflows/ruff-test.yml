@@ -45,7 +45,6 @@ jobs:
       run: |
         # Lint the library only; the test suite is exercised by the test
         # workflows, so tests/ is intentionally not linted here.
-        # stop the build if there are Python syntax errors or undefined names
-        poetry run ruff check salted/ --select=E9,F63,F7,F82 --statistics
-        # exit-zero treats all errors as warnings (rules from pyproject.toml)
-        poetry run ruff check salted/ --exit-zero --statistics
+        # Any finding fails the build (rules from pyproject.toml). Allow a
+        # justified exception with a `noqa` comment that names the rule.
+        poetry run ruff check salted/

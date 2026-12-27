@@ -331,30 +331,17 @@ class Salted:
             logger.error(msg)
             raise err.ConfigFileError(msg)
 
-    def __parse_configfile(self, config_path: pathlib.Path | None = None) -> None:
-        """Parse configuration file and overwrite defaults with its settings.
-
-        Reads the config file (if present) and overwrites default values with
-        configured values. If a specific parameter is not set in the config,
-        falls back to the application default. Config file settings can be
-        overwritten through CLI parameters.
+    def __find_configfile(self,
+                          config_path: pathlib.Path | None) -> pathlib.Path | None:
+        """Return the config file to read, or None to use the defaults.
 
         Args:
-            config_path: Explicit path to a config file. If None, looks for
+            config_path: Explicit path to a config file, or None to look for
                 CONFIG_NAME in the current working directory.
 
         Raises:
-            err.ConfigFileError: If an explicitly provided config file is
-                missing, cannot be read (e.g. a permission error), or is
-                corrupted; or if any config file that is found contains an
-                unknown section or is not valid INI. A missing default config
-                file (none provided, none in the working directory) is not an
-                error — defaults are used.
+            err.ConfigFileError: If the explicitly named file is missing.
         """
-        # No interpolation: values are URLs and paths, in which '%' is a
-        # plain character (https://example.com/a%20b), not a reference.
-        cfg = configparser.ConfigParser(interpolation=None)
-
         if config_path is not None:
             # The user explicitly asked for this file. Any problem using it
             # must stop salted with a clear message rather than silently
@@ -365,15 +352,30 @@ class Salted:
                        "passed via --config (or config_path).")
                 logger.error(msg)
                 raise err.ConfigFileError(msg)
-            target = config_path
-        else:
-            # No explicit path: look for the default in the working directory.
-            # Its absence is fine — fall back to defaults.
-            default = pathlib.Path(self.CONFIG_NAME)
-            if not default.is_file():
-                logger.info('No configfile found. Using defaults.')
-                return
-            target = default
+            return config_path
+
+        # No explicit path: look for the default in the working directory.
+        # Its absence is fine — fall back to defaults.
+        default = pathlib.Path(self.CONFIG_NAME)
+        if not default.is_file():
+            logger.info('No configfile found. Using defaults.')
+            return None
+        return default
+
+    @staticmethod
+    def __read_configfile(target: pathlib.Path) -> configparser.ConfigParser:
+        """Read a config file and check that it has only known sections.
+
+        Args:
+            target: Path to the config file.
+
+        Raises:
+            err.ConfigFileError: If the file cannot be read, is not valid
+                INI, or contains an unknown section.
+        """
+        # No interpolation: values are URLs and paths, in which '%' is a
+        # plain character (https://example.com/a%20b), not a reference.
+        cfg = configparser.ConfigParser(interpolation=None)
 
         # Read the file ourselves: ConfigParser.read() silently ignores files
         # it cannot open, so reading the text here lets a permission problem or
@@ -398,6 +400,40 @@ class Salted:
             logger.error(msg)
             raise err.ConfigFileError(msg) from exc
 
+        for section in cfg.sections():
+            if section not in {'BEHAVIOR', 'CACHE', 'FILES', 'TEMPLATE'}:
+                msg = (f"Config file contains unknown section '{section}': "
+                       f"{target} - allowed sections are BEHAVIOR, CACHE, "
+                       "FILES, TEMPLATE.")
+                logger.error(msg)
+                raise err.ConfigFileError(msg)
+        return cfg
+
+    def __parse_configfile(self, config_path: pathlib.Path | None = None) -> None:
+        """Parse configuration file and overwrite defaults with its settings.
+
+        Reads the config file (if present) and overwrites default values with
+        configured values. If a specific parameter is not set in the config,
+        falls back to the application default. Config file settings can be
+        overwritten through CLI parameters.
+
+        Args:
+            config_path: Explicit path to a config file. If None, looks for
+                CONFIG_NAME in the current working directory.
+
+        Raises:
+            err.ConfigFileError: If an explicitly provided config file is
+                missing, cannot be read (e.g. a permission error), or is
+                corrupted; or if any config file that is found contains an
+                unknown section or is not valid INI. A missing default config
+                file (none provided, none in the working directory) is not an
+                error — defaults are used.
+        """
+        target = self.__find_configfile(config_path)
+        if target is None:
+            return
+        cfg = self.__read_configfile(target)
+
         self._config_file = target.resolve()
 
         # A config file the operator named with --config is trusted input.
@@ -407,14 +443,6 @@ class Salted:
         autodiscovered = config_path is None
         if autodiscovered:
             self._untrusted_config_dir = target.resolve().parent
-
-        for section in cfg.sections():
-            if section not in {'BEHAVIOR', 'CACHE', 'FILES', 'TEMPLATE'}:
-                msg = (f"Config file contains unknown section '{section}': "
-                       f"{target} - allowed sections are BEHAVIOR, CACHE, "
-                       "FILES, TEMPLATE.")
-                logger.error(msg)
-                raise err.ConfigFileError(msg)
 
         if 'BEHAVIOR' in cfg.sections():
             behavior = cfg['BEHAVIOR']

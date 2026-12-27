@@ -270,7 +270,8 @@ class UrlCheck(AsyncCheckerBase):
         else:
             self.db.log_exception(url, f"Other ({response_code})")
 
-    async def validate_url(self,
+    # One 'except' per kind of failure: long, but flat and easy to read.
+    async def validate_url(self,  # noqa: C901
                            url: str) -> None:
         """Validate a URL and log the result to the database.
 
