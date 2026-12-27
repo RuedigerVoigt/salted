@@ -8,6 +8,7 @@
 
 ### Improvements
 
+* The report names the reason if no connection was made, such as `Host not found`, `Certificate rejected` or `Connection refused`. All of them used to be `ClientConnectorError`: adapt scripts that search a report for that word. [All reasons](documentation/handling-problematic-servers.md)
 * Checking many links on several domains is faster: links of different domains now take turns. The delay between requests to the same domain (`--domain_delay`) is unchanged.
 
 ### Bug fixes

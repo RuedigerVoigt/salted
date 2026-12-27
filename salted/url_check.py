@@ -28,6 +28,38 @@ from salted.rate_limiter import DomainRateLimiter
 logger = logging.getLogger(__name__)
 
 
+# c-ares code for "this name does not exist" (ARES_ENOTFOUND). A DNS server
+# that fails or cannot be reached has other codes.
+_DNS_NAME_NOT_FOUND: Final = 4
+
+
+def connection_failure_reason(
+        exc: aiohttp.client_exceptions.ClientConnectorError) -> str:
+    """Name the reason why no connection was made, for the report.
+
+    Args:
+        exc: The exception aiohttp raised.
+
+    Returns:
+        The reason in plain words.
+    """
+    errors = aiohttp.client_exceptions
+    if isinstance(exc, errors.ClientConnectorCertificateError):
+        # Such as 'certificate has expired'
+        detail = getattr(exc.certificate_error, 'verify_message', '')
+        return f'Certificate rejected ({detail})' if detail else 'Certificate rejected'
+    if isinstance(exc, errors.ClientConnectorSSLError):
+        return 'TLS connection failed'
+    if isinstance(exc, errors.ClientConnectorDNSError):
+        # aiohttp wraps the error of aiodns, whose first argument is the code
+        code = getattr(exc.os_error.__cause__, 'args', None) or (None, )
+        return ('Host not found' if code[0] == _DNS_NAME_NOT_FOUND
+                else 'DNS lookup failed')
+    if isinstance(exc.os_error, ConnectionRefusedError):
+        return 'Connection refused'
+    return 'Connection failed'
+
+
 def comparison_form(url: str) -> str:
     """Return a form of the URL suitable to match it with ignore_urls.
 
@@ -313,8 +345,8 @@ class UrlCheck(AsyncCheckerBase):
             self.db.log_exception(url, 'Too many redirects')
         except TimeoutError:
             self.db.log_exception(url, 'Timeout')
-        except aiohttp.client_exceptions.ClientConnectorError:
-            self.db.log_exception(url, 'ClientConnectorError')
+        except aiohttp.client_exceptions.ClientConnectorError as exc:
+            self.db.log_exception(url, connection_failure_reason(exc))
         except aiohttp.client_exceptions.ClientResponseError:
             self.db.log_exception(url, 'ClientResponseError')
         except aiohttp.client_exceptions.ClientOSError:

@@ -6,8 +6,10 @@ Focuses on testing previously untested components with mocking.
 """
 
 import asyncio
+import ssl
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiodns
 import aiohttp
 import pytest
 from aiohttp import ClientResponse
@@ -352,7 +354,7 @@ class TestNetworkExceptionHandling:
                           side_effect=aiohttp.client_exceptions.ClientConnectorError("connection", OSError())):
             await url_checker.validate_url("https://nonexistent.com")
 
-            mock_db.log_exception.assert_called_with("https://nonexistent.com", 'ClientConnectorError')
+            mock_db.log_exception.assert_called_with("https://nonexistent.com", 'Connection failed')
 
     @pytest.mark.asyncio
     async def test_validate_url_response_error(self, url_checker, mock_db):
@@ -395,6 +397,67 @@ class TestNetworkExceptionHandling:
                 # ... and recorded in the database so it shows up in the report.
                 mock_db.log_exception.assert_called_with(
                     "https://unexpected.com", 'Unexpected error (ValueError)')
+
+
+class TestConnectionFailureReason:
+    """The report says why there was no connection, not just that."""
+
+    ERRORS = aiohttp.client_exceptions
+
+    @staticmethod
+    def _dns_error(code):
+        """Build the error as aiohttp does: an OSError caused by aiodns."""
+        error = OSError(None, 'message')
+        error.__cause__ = aiodns.error.DNSError(code, 'message')
+        return aiohttp.client_exceptions.ClientConnectorDNSError(
+            MagicMock(), error)
+
+    def test_code_for_unknown_names(self):
+        assert url_check._DNS_NAME_NOT_FOUND == aiodns.error.ARES_ENOTFOUND
+
+    @pytest.mark.parametrize('code, reason', [
+        (aiodns.error.ARES_ENOTFOUND, 'Host not found'),
+        (aiodns.error.ARES_ENODATA, 'DNS lookup failed'),
+        (aiodns.error.ARES_ESERVFAIL, 'DNS lookup failed'),
+        (aiodns.error.ARES_ECONNREFUSED, 'DNS lookup failed'),
+        (aiodns.error.ARES_ETIMEOUT, 'DNS lookup failed'),
+    ])
+    def test_dns(self, code, reason):
+        """A DNS server that fails says nothing about the host."""
+        assert url_check.connection_failure_reason(
+            self._dns_error(code)) == reason
+
+    def test_dns_error_without_code(self):
+        error = self.ERRORS.ClientConnectorDNSError(MagicMock(), OSError())
+        assert url_check.connection_failure_reason(error) == 'DNS lookup failed'
+
+    @pytest.mark.parametrize('detail, reason', [
+        ('certificate has expired',
+         'Certificate rejected (certificate has expired)'),
+        ('', 'Certificate rejected')])
+    def test_certificate(self, detail, reason):
+        error = ssl.SSLCertVerificationError()
+        error.verify_message = detail
+        assert url_check.connection_failure_reason(
+            self.ERRORS.ClientConnectorCertificateError(
+                MagicMock(), error)) == reason
+
+    @pytest.mark.parametrize('kind, os_error, reason', [
+        ('ClientConnectorSSLError', ssl.SSLError(), 'TLS connection failed'),
+        ('ClientConnectorError', ConnectionRefusedError(), 'Connection refused'),
+        ('ClientConnectorError', OSError(), 'Connection failed'),
+    ])
+    def test_other_failures(self, kind, os_error, reason):
+        error = getattr(self.ERRORS, kind)(MagicMock(), os_error)
+        assert url_check.connection_failure_reason(error) == reason
+
+    @pytest.mark.asyncio
+    async def test_reason_is_logged(self, url_checker, mock_db):
+        with patch.object(url_checker, 'head_request',
+                          side_effect=self._dns_error(4)):
+            await url_checker.validate_url('https://gone.example/')
+        mock_db.log_exception.assert_called_once_with(
+            'https://gone.example/', 'Host not found')
 
 
 class TestSsrfPreflight:
