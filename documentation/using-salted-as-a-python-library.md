@@ -45,7 +45,7 @@ Every setting is an attribute of the `Salted` object. The config file section is
 | `exclude_paths` | `set` of paths | empty | FILES | Files and folders not to scan, absolute or relative to the current working directory. An excluded folder takes everything below it. |
 | `num_workers` | `int` or `'automatic'` | `'automatic'` | BEHAVIOR | Number of parallel workers for the URL check (at least 1). |
 | `timeout` | `int` | `5` | BEHAVIOR | Seconds to wait for a server (at least 1). |
-| `raise_for_dead_links` | `bool` | `False` | BEHAVIOR | Raise `DeadLinksException` for dead links, malformed links or DOIs, and unreadable files. |
+| `raise_for_dead_links` | `bool` | `False` | BEHAVIOR | Raise `DeadLinksException` for dead links, hosts that do not exist, malformed links or DOIs, and unreadable files. |
 | `user_agent` | `str` | `'salted/<version>'` | BEHAVIOR | User-Agent header. `salted.get_user_agent('chrome')` returns a browser preset; `salted.list_presets()` lists them. |
 | `domain_delay` | `float` | `0.25` | BEHAVIOR | Minimum seconds between requests to the same domain (`0` disables it). |
 | `ignore_urls` | `set` of `str` | empty | BEHAVIOR | URLs that are not checked. |
@@ -77,7 +77,7 @@ All of them are defined in `salted.err`. Except for `DeadLinksException`, they a
 | `InvalidSettingError` | `check()` | A setting cannot work: an attribute with an invalid value (see [Settings](#settings)), a single file in an unsupported format, an unusable `cache_file` (also an existing file that is no salted cache, such as a document or another program's database), a report template that is missing or not valid Jinja2, a `write_to` path in a folder that does not exist, a `write_to` or `cache_file` that would overwrite a file to check, the config file or the template, or the two naming the same file, a custom template named like a built-in one, or `report_format = 'json'` together with template settings. It is also a `ValueError`. |
 | `UnsafeTemplateError` | `check()` | `template_name` does not end in `.jinja`. |
 | `MissingOptionalDependencyError` | `check()` | A single `.bib` file was named, but `pybtex` is missing (`pip install "salted[bibtex]"`). A `.bib` file found in a folder is reported as unreadable instead. |
-| `DeadLinksException` | `check()` | `raise_for_dead_links` is set and the run found dead or malformed links, malformed DOIs, or unreadable files. The report and the cache are written before it is raised; the message names every reason. |
+| `DeadLinksException` | `check()` | `raise_for_dead_links` is set and the run found dead or malformed links, links to hosts that do not exist, malformed DOIs, or unreadable files. The report and the cache are written before it is raised; the message names every reason. |
 
 All salted exceptions derive from `salted.err.SaltedException`. A typical CI script:
 

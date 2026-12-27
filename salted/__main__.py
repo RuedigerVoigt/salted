@@ -924,6 +924,7 @@ class Salted:
                 self._failure_message(
                     failures['dead_links'], failures['unreadable_files'],
                     file_io.cnt['bib_files_skipped'],
+                    num_hosts_not_found=failures['hosts_not_found'],
                     num_malformed=failures['malformed_links'],
                     num_malformed_dois=failures['malformed_dois']))
 
@@ -939,6 +940,8 @@ class Salted:
         """
         return {
             'dead_links': db.count_errors() + db.count_internal_link_errors(),
+            # A domain that is gone is at least as dead as a page that is.
+            'hosts_not_found': db.count_hosts_not_found(),
             # A link without a host or with an invalid port cannot be
             # reached by any client, so it is as broken as one that yields
             # a 404.
@@ -984,6 +987,7 @@ class Salted:
                          num_unreadable: int,
                          num_unchecked_bib: int,
                          *,
+                         num_hosts_not_found: int = 0,
                          num_malformed: int = 0,
                          num_malformed_dois: int = 0) -> str:
         """Build the message of the exception raised for a failed run.
@@ -1000,6 +1004,8 @@ class Salted:
                 files skipped for want of pybtex. Only used to append the
                 install hint; these files are already part of
                 num_unreadable.
+            num_hosts_not_found: Number of distinct links to hosts that do
+                not exist.
             num_malformed: Number of distinct links that are too malformed
                 to be requested (no host, invalid port).
             num_malformed_dois: Number of distinct DOIs in BibTeX doi fields
@@ -1011,6 +1017,9 @@ class Salted:
         reasons = []
         if num_dead:
             reasons.append(f'Found {num_dead} dead link(s)')
+        if num_hosts_not_found:
+            reasons.append(
+                f'Found {num_hosts_not_found} link(s) to hosts that do not exist')
         if num_malformed:
             reasons.append(f'Found {num_malformed} malformed link(s)')
         if num_malformed_dois:

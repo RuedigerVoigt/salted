@@ -405,12 +405,12 @@ class TestConnectionFailureReason:
     ERRORS = aiohttp.client_exceptions
 
     @staticmethod
-    def _dns_error(code):
+    def _dns_error(code, host='gone.com'):
         """Build the error as aiohttp does: an OSError caused by aiodns."""
         error = OSError(None, 'message')
         error.__cause__ = aiodns.error.DNSError(code, 'message')
         return aiohttp.client_exceptions.ClientConnectorDNSError(
-            MagicMock(), error)
+            MagicMock(host=host), error)
 
     def test_code_for_unknown_names(self):
         assert url_check._DNS_NAME_NOT_FOUND == aiodns.error.ARES_ENOTFOUND
@@ -426,6 +426,16 @@ class TestConnectionFailureReason:
         """A DNS server that fails says nothing about the host."""
         assert url_check.connection_failure_reason(
             self._dns_error(code)) == reason
+
+    @pytest.mark.parametrize('host, reserved', [
+        ('docs.mycompany.example', True), ('EXAMPLE', True),
+        ('a.invalid.', True), ('a.test', True), ('a.localhost', True),
+        ('example.com', False), ('test.org', False), ('mytest', False)])
+    def test_placeholders_are_not_dead_hosts(self, host, reserved):
+        """These names never exist, so no domain died."""
+        reason = url_check.connection_failure_reason(self._dns_error(4, host))
+        assert reason == ('Placeholder host (reserved name)' if reserved
+                          else database_io.HOST_NOT_FOUND_REASON)
 
     def test_dns_error_without_code(self):
         error = self.ERRORS.ClientConnectorDNSError(MagicMock(), OSError())

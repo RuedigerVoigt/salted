@@ -26,23 +26,24 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from salted import atomic_file, memory_instance
-from salted.database_io import MALFORMED_URL_REASON
+from salted.database_io import HOST_NOT_FOUND_REASON, MALFORMED_URL_REASON
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION: Final[str] = '1.0'
+SCHEMA_VERSION: Final[str] = '1.1'
 
 # Every kind a finding can have, in the order the report lists them. The
 # published schema enumerates the same kinds; a test keeps the two in step.
 KINDS: Final[tuple] = (
-    'dead_link', 'malformed_url', 'internal_link', 'file_access_error',
-    'malformed_doi', 'permanent_redirect', 'exception', 'outdated_doi_link',
-    'mailto')
+    'dead_link', 'host_not_found', 'malformed_url', 'internal_link',
+    'file_access_error', 'malformed_doi', 'permanent_redirect', 'exception',
+    'outdated_doi_link', 'mailto')
 
 # Why a run fails --raise_for_dead_links, in the order the CLI message names
 # them (Salted._failure_message).
 REASON_CODES: Final[tuple] = (
-    'dead_links', 'malformed_links', 'malformed_dois', 'unreadable_files')
+    'dead_links', 'hosts_not_found', 'malformed_links', 'malformed_dois',
+    'unreadable_files')
 
 # Keys of the statistics object, mapped from the statistics the text
 # templates receive. A missing value counts as 0, so a run that found no
@@ -134,12 +135,18 @@ _SQL_REDIRECTS: Final = '''
     FROM queue AS q
     JOIN permanentRedirects AS r ON q.normalizedUrl = r.normalizedUrl
     ORDER BY q.filePath, q.url;'''
-# Malformed links are logged as exceptions with a fixed reason (see
-# DatabaseIO.log_malformed_url), but they fail a run, unlike a timeout.
-_SQL_EXCEPTIONS: Final = '''
+# Malformed links and hosts that do not exist are logged as exceptions with a
+# fixed reason, but they fail a run, unlike a timeout. Hence two queries: one
+# for a single such reason, one for everything else.
+_SQL_EXCEPTIONS_WITH_REASON: Final = '''
     SELECT q.filePath, q.url, q.normalizedUrl, q.linktext, x.reason
     FROM queue AS q JOIN exceptions AS x ON q.normalizedUrl = x.normalizedUrl
-    WHERE (x.reason = ?) = ?
+    WHERE x.reason = ?
+    ORDER BY q.filePath, q.url;'''
+_SQL_OTHER_EXCEPTIONS: Final = '''
+    SELECT q.filePath, q.url, q.normalizedUrl, q.linktext, x.reason
+    FROM queue AS q JOIN exceptions AS x ON q.normalizedUrl = x.normalizedUrl
+    WHERE x.reason NOT IN (?, ?)
     ORDER BY q.filePath, q.url;'''
 
 
@@ -151,8 +158,16 @@ def _dead_links(cursor: Any, display: Callable[[str], str]) -> list:
             for path, url, normalized, text, code in cursor.fetchall()]
 
 
+def _hosts_not_found(cursor: Any, display: Callable[[str], str]) -> list:
+    cursor.execute(_SQL_EXCEPTIONS_WITH_REASON, [HOST_NOT_FOUND_REASON])
+    return [_finding(kind='host_not_found', fails_run=True, file=display(path),
+                     url=url, normalized_url=normalized, link_text=text,
+                     reason=reason)
+            for path, url, normalized, text, reason in cursor.fetchall()]
+
+
 def _malformed_urls(cursor: Any, display: Callable[[str], str]) -> list:
-    cursor.execute(_SQL_EXCEPTIONS, [MALFORMED_URL_REASON, True])
+    cursor.execute(_SQL_EXCEPTIONS_WITH_REASON, [MALFORMED_URL_REASON])
     # normalized_url is left out: a malformed link has no normalized form.
     return [_finding(kind='malformed_url', fails_run=True, file=display(path),
                      url=url, link_text=text, reason=reason)
@@ -194,7 +209,8 @@ def _redirects(cursor: Any, display: Callable[[str], str]) -> list:
 
 
 def _exceptions(cursor: Any, display: Callable[[str], str]) -> list:
-    cursor.execute(_SQL_EXCEPTIONS, [MALFORMED_URL_REASON, False])
+    cursor.execute(_SQL_OTHER_EXCEPTIONS,
+                   [HOST_NOT_FOUND_REASON, MALFORMED_URL_REASON])
     return [_finding(kind='exception', fails_run=False, file=display(path),
                      url=url, normalized_url=normalized, link_text=text,
                      reason=reason)
@@ -220,9 +236,9 @@ def _mailto_links(cursor: Any, display: Callable[[str], str]) -> list:
 
 # In the order of KINDS.
 _COLLECTORS: Final = (
-    _dead_links, _malformed_urls, _internal_links, _file_access_errors,
-    _malformed_dois, _redirects, _exceptions, _outdated_doi_links,
-    _mailto_links)
+    _dead_links, _hosts_not_found, _malformed_urls, _internal_links,
+    _file_access_errors, _malformed_dois, _redirects, _exceptions,
+    _outdated_doi_links, _mailto_links)
 
 
 def collect_findings(mem: memory_instance.MemoryInstance,

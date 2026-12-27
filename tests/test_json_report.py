@@ -18,8 +18,10 @@ import os
 import pathlib
 import re
 import sys
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+import aiodns
+import aiohttp
 import pytest
 
 import salted
@@ -162,6 +164,7 @@ def site(tmp_path):
         '<a href="https://dead.example/">Grüße</a>'
         '<a href="https://moved.example/">moved</a>'
         '<a href="https://slow.example/">slow</a>'
+        '<a href="https://gone.example/">no such host</a>'
         '<a href="https://fine.example/">fine</a>'
         '<a href="http://:8080/">no host</a>'
         '<a href="missing.html">gone</a>'
@@ -183,6 +186,12 @@ async def _responses(url):
              'https://fine.example/': 200}
     if url == 'https://slow.example/':
         raise TimeoutError
+    if url == 'https://gone.example/':
+        # As aiohttp raises it, for a host outside the reserved names.
+        error = OSError()
+        error.__cause__ = aiodns.error.DNSError(4, 'Domain name not found')
+        raise aiohttp.ClientConnectorDNSError(
+            Mock(host='gone.com', port=443, ssl=True), error)
     return codes[url]
 
 
@@ -250,6 +259,14 @@ class TestReportContent:
         assert exception['reason'] == 'Timeout'
         assert exception['fails_run'] is False
 
+    def test_host_not_found(self, tmp_path, site):
+        [missing] = _of_kind(_run(tmp_path, site), 'host_not_found')
+        assert missing == {
+            'kind': 'host_not_found', 'fails_run': True,
+            'file': 'blog/page.html', 'url': 'https://gone.example/',
+            'normalized_url': 'https://gone.example/',
+            'link_text': 'no such host', 'reason': 'Host not found'}
+
     def test_malformed_url(self, tmp_path, site):
         [malformed] = _of_kind(_run(tmp_path, site), 'malformed_url')
         assert malformed['url'] == 'http://:8080/'
@@ -297,10 +314,11 @@ class TestReportContent:
         assert report['result'] == {
             'fails_run': True, 'raise_for_dead_links': False,
             'reasons': [{'code': 'dead_links', 'count': 2},
+                        {'code': 'hosts_not_found', 'count': 1},
                         {'code': 'malformed_links', 'count': 1},
                         {'code': 'malformed_dois', 'count': 1},
                         {'code': 'unreadable_files', 'count': 1}]}
-        assert report['statistics']['urls_checked'] == 4
+        assert report['statistics']['urls_checked'] == 5
         assert report['statistics']['urls_fine'] == 1
         assert report['statistics']['check_internal_links'] is True
 

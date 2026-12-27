@@ -32,6 +32,10 @@ logger = logging.getLogger(__name__)
 # that fails or cannot be reached has other codes.
 _DNS_NAME_NOT_FOUND: Final = 4
 
+# Top level domains reserved for examples and tests (RFC 2606). They never
+# exist, so a link to one is a placeholder and not a link that died.
+_RESERVED_TLDS: Final = ('example', 'invalid', 'localhost', 'test')
+
 
 def connection_failure_reason(
         exc: aiohttp.client_exceptions.ClientConnectorError) -> str:
@@ -53,8 +57,11 @@ def connection_failure_reason(
     if isinstance(exc, errors.ClientConnectorDNSError):
         # aiohttp wraps the error of aiodns, whose first argument is the code
         code = getattr(exc.os_error.__cause__, 'args', None) or (None, )
-        return ('Host not found' if code[0] == _DNS_NAME_NOT_FOUND
-                else 'DNS lookup failed')
+        if code[0] != _DNS_NAME_NOT_FOUND:
+            return 'DNS lookup failed'
+        if exc.host.rstrip('.').rpartition('.')[2].lower() in _RESERVED_TLDS:
+            return 'Placeholder host (reserved name)'
+        return database_io.HOST_NOT_FOUND_REASON
     if isinstance(exc.os_error, ConnectionRefusedError):
         return 'Connection refused'
     return 'Connection failed'

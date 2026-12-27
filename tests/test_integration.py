@@ -17,12 +17,15 @@ Source: https://github.com/RuedigerVoigt/salted
 (c) 2020-2026: Released under the Apache License 2.0
 """
 
+import contextlib
 import os
 import pathlib
 import sqlite3
 import sys
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+import aiodns
+import aiohttp
 import pytest
 
 import salted
@@ -315,6 +318,33 @@ def test_unreadable_file_passes_without_the_flag(mock_head, tmp_path):
     my_check = salted.Salted()
     my_check.max_file_size_mb = 1
     my_check.check(searchpath=d)  # should not raise
+
+
+@pytest.mark.parametrize('dns_code, host, fails', [
+    (4, 'gone.com', True),            # the name does not exist
+    (4, 'docs.site.example', False),  # a placeholder
+    (11, 'gone.com', False),          # no DNS server reachable
+])
+def test_host_that_does_not_exist_fails_the_run(
+        tmp_path, dns_code, host, fails):
+    page = tmp_path / 'a.md'
+    page.write_text(f'[x](https://{host}/)', encoding='utf-8')
+    error = OSError()
+    error.__cause__ = aiodns.error.DNSError(dns_code, 'message')
+    checker = salted.Salted()
+    checker.quiet = True
+    checker.cache_file = tmp_path / 'cache.sqlite3'
+    checker.write_to = tmp_path / 'report.txt'
+    checker.raise_for_dead_links = True
+
+    with patch('salted.url_check.UrlCheck.head_request',
+               side_effect=aiohttp.ClientConnectorDNSError(
+                   Mock(host=host), error)):
+        with (pytest.raises(salted.err.DeadLinksException,
+                            match='1 link.s. to hosts that do not exist')
+              if fails else contextlib.nullcontext()):
+            checker.check(page)
+    assert host in checker.write_to.read_text(encoding='utf-8')
 
 
 def test_failure_message_names_every_reason():

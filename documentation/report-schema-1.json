@@ -46,7 +46,7 @@
             "type": "object",
             "required": ["code", "count"],
             "properties": {
-              "code": {"enum": ["dead_links", "malformed_links", "malformed_dois", "unreadable_files"]},
+              "code": {"enum": ["dead_links", "hosts_not_found", "malformed_links", "malformed_dois", "unreadable_files"]},
               "count": {"type": "integer", "minimum": 1}
             }
           }
@@ -90,7 +90,7 @@
       "properties": {
         "kind": {
           "enum": [
-            "dead_link", "malformed_url", "internal_link", "file_access_error",
+            "dead_link", "host_not_found", "malformed_url", "internal_link", "file_access_error",
             "malformed_doi", "permanent_redirect", "exception", "outdated_doi_link", "mailto"
           ]
         },
@@ -109,6 +109,8 @@
       "allOf": [
         {"if": {"properties": {"kind": {"const": "dead_link"}}},
          "then": {"required": ["url", "normalized_url", "http_status"]}},
+        {"if": {"properties": {"kind": {"const": "host_not_found"}}},
+         "then": {"required": ["url", "normalized_url", "reason"]}},
         {"if": {"properties": {"kind": {"const": "malformed_url"}}},
          "then": {"required": ["url", "reason"]}},
         {"if": {"properties": {"kind": {"const": "internal_link"}}},

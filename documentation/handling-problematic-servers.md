@@ -36,15 +36,16 @@ linkcheck.check('./homepage/')
 
 **Blocked is not dead**
 
-Only the status codes 404 (Not Found) and 410 (Gone) count as a dead link, and only if a GET request gets them, too. A 403 (Forbidden) often means that the server blocks bots while the page works in a browser. salted lists such links under EXCEPTIONS, like timeouts and rate limits (429), and they do not fail a run with `--raise_for_dead_links`. Check them by hand or try a browser user agent.
+Only the status codes 404 (Not Found) and 410 (Gone) count as a dead link, and only if a GET request gets them, too. A link to a host that does not exist fails a run as well (see below). A 403 (Forbidden) often means that the server blocks bots while the page works in a browser. salted lists such links under EXCEPTIONS, like timeouts and rate limits (429), and they do not fail a run with `--raise_for_dead_links`. Check them by hand or try a browser user agent.
 
 **No connection**
 
-If salted cannot connect to a server, it lists the link under EXCEPTIONS with one of these reasons. None of them fails a run with `--raise_for_dead_links`.
+If salted cannot connect to a server, it lists the link under EXCEPTIONS with one of these reasons. Only `Host not found` fails a run with `--raise_for_dead_links`.
 
 | Reason | Meaning |
 |---|---|
-| `Host not found` | The host name does not exist: the domain is gone, or there is a typo in the link. |
+| `Host not found` | The host name does not exist: the domain is gone, or there is a typo in the link. If the host only exists in your own network, exclude it with `--ignore_domains` where it cannot be reached. |
+| `Placeholder host (reserved name)` | The host ends in `.example`, `.invalid`, `.localhost` or `.test`. These names are reserved for examples and never exist. |
 | `DNS lookup failed` | The DNS server gave no usable answer. The host may exist. |
 | `Certificate rejected` | The certificate could not be verified; the detail in brackets says why, for example `certificate has expired`. If it says `unable to get local issuer certificate` and the page works in a browser, your system may lack a certificate that the browser has. This happens on Windows, which fetches missing ones only on demand. |
 | `TLS connection failed` | The server and salted found no common way to encrypt the connection. |

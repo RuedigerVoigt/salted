@@ -26,20 +26,20 @@ The schema is published as JSON Schema: [report-schema-1.json](report-schema-1.j
 
 ## Versioning
 
-`schema_version` is `MAJOR.MINOR`, currently `"1.0"`.
+`schema_version` is `MAJOR.MINOR`, currently `"1.1"`.
 
 * A **minor** version adds fields or new finding kinds. Existing fields keep their name, type and meaning.
 * A **major** version removes, renames or retypes a field, or changes its meaning. It gets a new schema file (`report-schema-2.json`).
 * **Consumers must ignore fields and finding kinds they do not know**, and should check that the major version is one they support.
 
-The schema version is independent of salted's version.
+The schema version is independent of salted's version. Version 1.1 added the finding kind `host_not_found` and the reason code `hosts_not_found`; in 1.0 such links were an `exception`.
 
 
 ## Structure
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "tool": {"name": "salted", "version": "2.0.0"},
   "generated_at": "2026-11-16T12:00:00Z",
   "searchpath": "./docs",
@@ -64,7 +64,7 @@ The schema version is independent of salted's version.
 ```
 
 * `searchpath`: the file or folder checked, as given to salted.
-* `result.fails_run`: `true` if the findings fail a `--raise_for_dead_links` run — whether or not this run used it. `result.raise_for_dead_links` says whether it did, i.e. whether salted's exit code reflects `fails_run`. `result.reasons` lists why, with a count per code: `dead_links` (external and internal), `malformed_links`, `malformed_dois`, `unreadable_files` — the same reasons the error message names.
+* `result.fails_run`: `true` if the findings fail a `--raise_for_dead_links` run — whether or not this run used it. `result.raise_for_dead_links` says whether it did, i.e. whether salted's exit code reflects `fails_run`. `result.reasons` lists why, with a count per code: `dead_links` (external and internal), `hosts_not_found`, `malformed_links`, `malformed_dois`, `unreadable_files` — the same reasons the error message names.
 * `statistics`: `links_found`, `distinct_urls`, `served_from_cache`, `urls_checked`, `urls_fine`, `needed_full_request`, `runtime_seconds`, `dois_found`, `malformed_dois`, `confirmed_dois`, `internal_links_checked`, `internal_links_fine` (integers), and `check_internal_links` (boolean).
 
 
@@ -77,6 +77,7 @@ Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_li
 | `kind` | `fails_run` | Fields | Meaning |
 |---|---|---|---|
 | `dead_link` | true | `url`, `normalized_url`, `link_text`, `http_status` | The server answered with an error such as 404 or 410. |
+| `host_not_found` | true | `url`, `normalized_url`, `link_text`, `reason` | The host name does not exist: the domain is gone, or the link has a typo. |
 | `malformed_url` | true | `url`, `link_text`, `reason` | No client can request it: no host, an invalid port, or not parseable at all. |
 | `internal_link` | true or false | `url`, `link_text`, `reason` | An internal link in HTML. `true`: the target file or `#fragment` does not exist. `false`: it could not be verified, for example because it points outside the checked folder. |
 | `file_access_error` | true | `reason` | A file could not be read, so its links went unchecked. |
@@ -95,7 +96,7 @@ Every finding has `kind`, `fails_run` (`true` if it fails a `--raise_for_dead_li
 
 A tool that fixes a link should therefore search the file for `url` and, where that finds nothing, for the spellings these rules turn into it. The text as written and its line number are planned as additional fields in a later schema version. `normalized_url` is the form salted requested: scheme and host in lower case, without fragment, default port and credentials. Path and query are as in `url`.
 
-The new location of a permanent redirect is not part of schema 1.0; it is planned as an additional field in 1.1. Line numbers are not reported yet.
+The new location of a permanent redirect is not part of the schema yet; it is planned as an additional field. Line numbers are not reported yet.
 
 
 ## Untrusted content

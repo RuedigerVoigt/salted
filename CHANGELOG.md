@@ -2,6 +2,10 @@
 
 ## Version 2.0.1 (unreleased)
 
+### Breaking changes
+
+* With `--raise_for_dead_links`, a link to a host that does not exist now fails the run. If your documents link to hosts that only exist in your own network, add them to `--ignore_domains`. Placeholders ending in `.example`, `.invalid`, `.localhost` or `.test` do not fail a run, and neither does a DNS server that cannot be reached. In the [JSON report](documentation/json-report.md), such links have the new kind `host_not_found` instead of `exception` (schema 1.1).
+
 ### Security
 
 * A `salted-linkcheck.ini` that salted finds in the working directory can no longer set a `searchpath` outside its own folder. It could make salted read files elsewhere and list their links and mail addresses in the report. If your own config does this, pass it with `--config` or set the path with `-i`. [Details](documentation/use-a-config-file.md)

@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 # host, with an invalid port, or longer than it accepts.
 MALFORMED_URL_REASON = 'Malformed URL - not checked'
 
+# Report text for a link to a host name that does not exist. Like a malformed
+# URL it is listed as an exception, but fails --raise_for_dead_links.
+HOST_NOT_FOUND_REASON = 'Host not found'
+
 _SURROGATES = re.compile('[\ud800-\udfff]')
 
 
@@ -318,8 +322,21 @@ class DatabaseIO:
         Returns:
             Count of links logged by log_malformed_url.
         """
-        self.cursor.execute('SELECT COUNT(*) FROM exceptions WHERE reason = ?;',
-                            [MALFORMED_URL_REASON])
+        return self.__count_exceptions(MALFORMED_URL_REASON)
+
+    def count_hosts_not_found(self) -> int:
+        """Return the number of distinct links to hosts that do not exist.
+
+        Returns:
+            Count of links logged with HOST_NOT_FOUND_REASON.
+        """
+        return self.__count_exceptions(HOST_NOT_FOUND_REASON)
+
+    def __count_exceptions(self,
+                           reason: str) -> int:
+        """Return the number of exceptions with this reason."""
+        self.cursor.execute(
+            'SELECT COUNT(*) FROM exceptions WHERE reason = ?;', [reason])
         return self.cursor.fetchone()[0]
 
     def log_file_access_error(self,
