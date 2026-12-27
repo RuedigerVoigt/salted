@@ -1,6 +1,6 @@
 # Changelog for salted
 
-## Version 2.0.1 (unreleased)
+## Version 2.1.0 (unreleased)
 
 ### Breaking changes
 
