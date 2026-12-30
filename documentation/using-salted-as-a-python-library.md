@@ -41,7 +41,7 @@ Every setting is an attribute of the `Salted` object. The config file section is
 
 | Attribute | Type | Default | Section | Meaning |
 |---|---|---|---|---|
-| `file_types` | `str` | `'supported'` | FILES | Which files to check: `'supported'`, `'html'`, `'tex'` (includes BibTeX) or `'markdown'`. Also applies to a single file passed to `check()`. |
+| `file_types` | `str` | `'supported'` | FILES | Which files to check: `'supported'`, `'html'`, `'tex'` (includes BibTeX), `'markdown'` or `'txt'` ([URL lists](running-salted-from-the-cli.md#checking-a-list-of-urls)). Also applies to a single file passed to `check()`. With `'supported'`, a single `.txt` file is checked but `.txt` files in folders are ignored. |
 | `exclude_paths` | `set` of paths | empty | FILES | Files and folders not to scan, absolute or relative to the current working directory. An excluded folder takes everything below it. |
 | `num_workers` | `int` or `'automatic'` | `'automatic'` | BEHAVIOR | Number of parallel workers for the URL check (at least 1). |
 | `timeout` | `int` | `5` | BEHAVIOR | Seconds to wait for a server (at least 1). |

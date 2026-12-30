@@ -16,7 +16,7 @@ from userprovided.parameters import clean_trim, parse_boolean
 # Allowed values for the file_types parameter. The CLI builds its
 # argparse choices from this set, so both input paths share one definition.
 FILE_TYPES: Final[frozenset] = frozenset(
-    {'supported', 'html', 'tex', 'markdown'})
+    {'supported', 'html', 'tex', 'markdown', 'txt'})
 
 # Allowed values for report_format: 'text' renders a Jinja2 template (the
 # terminal or the Markdown report), 'json' writes the versioned JSON report.

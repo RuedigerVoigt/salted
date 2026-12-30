@@ -78,7 +78,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='salted',
         description=f"""Salted is an extremely fast link checker.
-        It works with HTML, Markdown, TeX and BibTeX files.
+        It works with HTML, Markdown, TeX, BibTeX and plain text URL lists.
         It checks external links and - for HTML files - internal links.
         You are using version {salted.__version__}.""",
         epilog="For more information see: https://github.com/RuedigerVoigt/salted"
@@ -108,8 +108,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--file_types",
         choices=sorted(parameter_rules.FILE_TYPES),
         help=("Choose which kind of files will be checked. 'tex' "
-              "includes BibTeX (.bib) files. Also applies to a single file "
-              "named with -i."))
+              "includes BibTeX (.bib) files. Use 'txt' to scan a folder "
+              "of URL lists (one URL per line). Also applies to a single "
+              "file named with -i."))
 
     parser.add_argument(
         "-w", "--num_workers",

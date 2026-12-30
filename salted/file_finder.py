@@ -48,7 +48,10 @@ def separated_paths_to_set(raw: str | None) -> set[str] | None:
 class FileFinder:
     """Methods to find files in supported formats."""
 
-    SUPPORTED_SUFFIX: Final[set] = {".htm", ".html", '.md', '.tex', '.bib'}
+    # A .txt file is a URL list only when explicitly requested. Do not
+    # read arbitrary notes, logs or previous reports during a folder scan.
+    DEFAULT_SUFFIX: Final[set] = {".htm", ".html", '.md', '.tex', '.bib'}
+    SUPPORTED_SUFFIX: Final[set] = DEFAULT_SUFFIX | {'.txt'}
 
     def __init__(self) -> None:
         """Initialize the FileFinder with the set of supported file suffixes."""
@@ -158,7 +161,7 @@ class FileFinder:
         Args:
             path_to_base_folder: Base directory to search from.
             suffixes: Set of file suffixes to search for (e.g., {".html", ".md"}).
-                If None, searches for all supported formats.
+                If None, searches for document formats, not URL lists.
             exclude: Resolved paths (files or folders) to leave out, as
                 returned by resolve_exclusions(). If None, nothing is excluded.
 
@@ -168,7 +171,7 @@ class FileFinder:
         """
         # self undefined at time of definition. Therefore fallback here:
         if not suffixes:
-            suffixes = self.SUPPORTED_SUFFIX
+            suffixes = self.DEFAULT_SUFFIX
         # Normalize here too: a caller may pass '.HTML'.
         wanted = {suffix.lower() for suffix in suffixes}
 

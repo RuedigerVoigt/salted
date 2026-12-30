@@ -62,7 +62,7 @@ class TestCommandLineArguments:
 
     def test_main_with_file_types_argument(self):
         """Test CLI with --file_types argument."""
-        test_cases = ['supported', 'html', 'tex', 'markdown']
+        test_cases = ['supported', 'html', 'tex', 'markdown', 'txt']
 
         for file_type in test_cases:
             test_args = ['salted', '--file_types', file_type]

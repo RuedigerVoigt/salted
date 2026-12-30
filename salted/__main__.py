@@ -628,7 +628,7 @@ class Salted:
         Args:
             path: The resolved searchpath: either a folder or a single file.
             filesearch: The file finder used to search and to match exclusions.
-            suffixes: File suffixes to look for, or None for all supported.
+            suffixes: File suffixes to look for, or None for the defaults.
 
         Returns:
             The files to check. An empty list means there is nothing to do:
@@ -818,6 +818,7 @@ class Salted:
             'html': {'.htm', '.html'},
             'tex': {'.tex', '.bib'},
             'markdown': {'.md'},
+            'txt': {'.txt'},
         }
         suffixes = FILE_TYPE_SUFFIXES.get(self.file_types)  # None for 'supported'
 

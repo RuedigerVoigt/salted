@@ -3,15 +3,32 @@
 Once salted is installed with pip, it registers itself as a command line script and is available in your path. So open a command line, switch into the directory you want to check and try:
 
 ```bash
-# Check all supported files within this directory and its subdirectories.
+# Check documents within this directory and its subdirectories.
 # Output result to the command line.
 salted -i ./
 ```
 
+## Checking a list of URLs
+
+Use `salted -i urls.txt` to check a text file directly, for example:
+
+```text
+# Documentation
+https://example.org/guide#install
+https://example.org/reference
+```
+
+Use one full HTTP or HTTPS URL per line. Whitespace around each entry, empty lines and lines starting with `#` are ignored. A `#` **inside** a URL is not a comment. Salted warns with the file name and line number and skips invalid entries such as bare domains or relative paths.
+
+When checking a folder, salted ignores `.txt` files by default so that notes and logs are not mistaken for lists. Run `salted -i ./lists/ --file_types txt` to check only URL lists in a folder and its subfolders.
+
+## Command line options
+
 On the command line salted supports all parameters. To get an overview, simply type `salted -h` and it will display this help message with all available options.
 
 ```
-usage: salted [-h] [--version] [--config <path>] [-i <path>] [--file_types {supported,html,tex,markdown}] [-w <num>]
+usage: salted [-h] [--version] [--config <path>] [-i <path>]
+              [--file_types {html,markdown,supported,tex,txt}] [-w <num>]
               [--timeout <seconds>] [--raise_for_dead_links | --no-raise_for_dead_links]
               [--check_internal_links | --no-check_internal_links]
               [--user_agent <preset or custom string>]
@@ -23,7 +40,7 @@ usage: salted [-h] [--version] [--config <path>] [-i <path>] [--file_types {supp
               [--report_format {json,text}]
               [--write_to <path>] [--base_url https://www.example.com] [-q]
 
-Salted is an extremely fast link checker. It works with HTML, Markdown, TeX and BibTeX files.
+Salted is an extremely fast link checker. It works with HTML, Markdown, TeX, BibTeX and plain text URL lists.
 It checks external links and - for HTML files - internal links.
 
 options:
@@ -33,9 +50,10 @@ options:
                         current directory). Raises an error if the specified file does not exist.
   -i, --searchpath <path>
                         File or Folder to check (default: current working directory)
-  --file_types {supported,html,tex,markdown}
+  --file_types {html,markdown,supported,tex,txt}
                         Choose which kind of files will be checked. 'tex' includes BibTeX (.bib) files.
-                        Also applies to a single file named with -i.
+                        Use 'txt' to scan a folder of URL lists (one URL per line). Also applies
+                        to a single file named with -i.
   -w, --num_workers <num>
                         The number of workers to use in parallel (default: automatic)
   --timeout <seconds>   Number of seconds to wait for an answer of a server (default: 5, minimum: 1).
