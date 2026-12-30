@@ -14,6 +14,8 @@
 
 ### Improvements
 
+* Check a plain text list of URLs with `salted -i urls.txt`, or a folder of lists with `--file_types txt`. [Details](documentation/running-salted-from-the-cli.md#checking-a-list-of-urls)
+
 * The report names the reason if no connection was made, such as `Host not found`, `Certificate rejected` or `Connection refused`. All of them used to be `ClientConnectorError`: adapt scripts that search a report for that word. [All reasons](documentation/handling-problematic-servers.md)
 * The text and Markdown reports are shorter: sections are set apart by one blank line instead of up to five. Custom templates render as before.
 * Checking many links on several domains is faster: links of different domains now take turns. The delay between requests to the same domain (`--domain_delay`) is unchanged.

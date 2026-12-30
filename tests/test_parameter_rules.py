@@ -130,7 +130,7 @@ class TestBoolParameters:
 class TestChoiceParameters:
     """file_types accepts a fixed set of values."""
 
-    @pytest.mark.parametrize('value', ['supported', 'html', 'tex', 'markdown'])
+    @pytest.mark.parametrize('value', ['supported', 'html', 'tex', 'markdown', 'txt'])
     def test_valid_choices_accepted(self, value):
         assert parameter_rules.validate('file_types', value, SRC) == value
 

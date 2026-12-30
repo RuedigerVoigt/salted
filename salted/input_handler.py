@@ -51,10 +51,8 @@ class InputHandler:
 
         # Map a file suffix to the name of the parser method that extracts
         # its URLs. Names (not bound methods) are stored so the method is
-        # resolved on self.parser at call time. BibTeX is deliberately
-        # absent: it is the only format that also returns a DOI list and
-        # needs its own error handling, so it is dispatched separately in
-        # _extract_links_and_dois().
+        # resolved on self.parser at call time. BibTeX (also returns DOIs)
+        # and plain URL lists (no document parser) are handled separately.
         self._url_extractors = {
             ".htm": "extract_links_from_html",
             ".html": "extract_links_from_html",
@@ -335,6 +333,33 @@ class InputHandler:
             self.db.save_found_dois(dois_found[first:first + step])
         self.db.log_outdated_doi_links(outdated)
 
+    def _read_url_list(self,
+                       file_path: pathlib.Path,
+                       content: str) -> list[tuple[str, str]]:
+        """Read one HTTP(S) URL per line, skipping comments and empty lines.
+
+        Args:
+            file_path: Path to show in warnings. Do not log the line itself:
+                an invalid entry need not be a URL or safe to print.
+            content: Text of the URL list, optionally with a UTF-8 BOM.
+
+        Returns:
+            URL and line label pairs for the normal link queue.
+        """
+        entries = []
+        for number, line in enumerate(content.removeprefix('\ufeff').splitlines(), 1):
+            url = line.strip()
+            if not url or url.startswith('#'):
+                continue
+            if (url.partition(':')[0].lower() not in ('http', 'https')
+                    or ' ' in url or not url.isprintable()
+                    or self._normalize(url) is None):
+                logger.warning('%s:%d: expected one HTTP(S) URL, skipping line',
+                               file_path, number)
+                continue
+            entries.append((url, f'Line {number}'))
+        return entries
+
     def _extract_links_and_dois(self,
                                 file_path: pathlib.Path,
                                 content: str) -> tuple[list | None, list | None]:
@@ -363,6 +388,9 @@ class InputHandler:
         # supported suffix ('.HTML', '.Md'); the dispatch table is keyed in
         # lowercase and would otherwise reject a file that was just found.
         suffix = file_path.suffix.lower()
+
+        if suffix == ".txt":
+            return self._read_url_list(file_path, content), None
 
         if suffix == ".bib":
             # Without pybtex the file cannot be read at all. Skipping it

@@ -54,6 +54,8 @@ Two runs in a row (i.e. one full check and one using the cache):
 
 Salted automatically recognizes supported file formats by their extension (i.e. `htm`, `html`, `md`, `tex`, and `bib`).
 
+Already have a list of URLs? Run `salted -i urls.txt` with one HTTP or HTTPS URL per line. Blank lines and lines starting with `#` are ignored. Salted warns about invalid entries and skips them. To check a folder of lists, use `salted -i ./lists/ --file_types txt`. Ordinary folder scans leave text files alone.
+
 Single files and whole folders can be left out of the scan with `--exclude_paths` (or the `exclude_paths` key under `[FILES]` in a config file):
 
 ```bash

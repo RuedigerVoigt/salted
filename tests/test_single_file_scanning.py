@@ -60,6 +60,67 @@ def test_single_file_scanning_enqueues_urls(tmp_path):
     assert len(FakeUrlCheck.last_urls) == 2
 
 
+def test_url_list_enqueues_only_http_urls(tmp_path, caplog):
+    """One URL per line, without parsing the lines as Markdown or HTML."""
+    page = tmp_path / 'urls.TXT'
+    page.write_text(
+        '\ufeff  HTTPS://EXAMPLE.ORG:443/a#top  \n'
+        '  # comment\n\n'
+        'https://example.org/a\n'
+        'http://example.org/b?x=1&y=2\n'
+        '../local\nexample.org\nmailto:test@example.org\n'
+        'https://[broken\nhttps://example.org:99999/\n'
+        'https://example.org/ two words\n'
+        '[text](https://example.org/not-a-list-entry)',
+        encoding='utf-8')
+    FakeUrlCheck.last_urls = None
+    with patch('salted.__main__.url_check.UrlCheck', FakeUrlCheck):
+        checker = salted.Salted()
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.check(page)
+
+    assert sorted(FakeUrlCheck.last_urls) == [
+        ('http://example.org/b?x=1&y=2',), ('https://example.org/a',)]
+    warnings = [r.getMessage() for r in caplog.records
+                if r.levelname == 'WARNING' and 'urls.TXT' in r.getMessage()]
+    assert len(warnings) == 7
+    for number, message in enumerate(warnings, start=6):
+        assert f'urls.TXT:{number}:' in message
+        assert 'example.org' not in message  # Do not echo arbitrary file contents.
+
+
+@pytest.mark.parametrize('text', ['', '\n  # No links\n \t\n'])
+def test_empty_url_list(tmp_path, text):
+    """An empty list is not an unsupported file or a malformed link."""
+    page = tmp_path / 'urls.txt'
+    page.write_text(text, encoding='utf-8')
+    FakeUrlCheck.last_urls = None
+    with patch('salted.__main__.url_check.UrlCheck', FakeUrlCheck):
+        checker = salted.Salted()
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.raise_for_dead_links = True
+        checker.check(page)
+    assert not FakeUrlCheck.last_urls
+
+
+@pytest.mark.parametrize('file_types, expected', [
+    ('supported', 'https://example.org/html'),
+    ('txt', 'https://example.org/list'),
+])
+def test_folder_url_lists_are_opt_in(tmp_path, file_types, expected):
+    """Normal folder scans must not interpret arbitrary text files as URLs."""
+    (tmp_path / 'urls.txt').write_text('https://example.org/list', encoding='utf-8')
+    (tmp_path / 'index.html').write_text(
+        '<a href="https://example.org/html">test</a>', encoding='utf-8')
+    FakeUrlCheck.last_urls = None
+    with patch('salted.__main__.url_check.UrlCheck', FakeUrlCheck):
+        checker = salted.Salted()
+        checker.cache_file = tmp_path / 'cache.sqlite3'
+        checker.file_types = file_types
+        checker.check(tmp_path)
+    assert FakeUrlCheck.last_urls == [(expected,)]
+
+
 def test_directory_mode_still_enqueues_urls(tmp_path):
     html = (
         "<html><body>"
@@ -178,6 +239,8 @@ def test_excluded_file_named_as_searchpath_is_honored(tmp_path):
     ('a.html', 'markdown', False),
     ('a.md', 'html', False),
     ('refs.bib', 'html', False),
+    ('urls.txt', 'html', False),
+    ('a.html', 'txt', False),
     ('a.md', 'markdown', True),
     ('A.HTM', 'html', True),
     ('a.tex', 'tex', True),
