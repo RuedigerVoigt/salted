@@ -798,6 +798,113 @@ class TestConfigArgument:
                 mock_salted_class.assert_called_once_with(config_path=None)
 
 
+class TestLoggingArguments:
+    """Test --log_file and --log_level CLI arguments."""
+
+    def test_log_file_writes_messages(self, tmp_path):
+        """--log_file redirects log output to the specified UTF-8 file."""
+        log_path = tmp_path / 'salted.log'
+        test_args = ['salted', '--log_file', str(log_path), '--log_level', 'DEBUG']
+
+        with patch('sys.argv', test_args), \
+                patch('salted.Salted') as mock_salted_class:
+            mock_salted_class.return_value = MagicMock()
+            command_line.main()
+
+        contents = log_path.read_text(encoding='utf-8')
+        assert 'DEBUG: salted called via the CLI' in contents
+
+    def test_log_level_case_insensitive(self, tmp_path):
+        """--log_level accepts lowercase standard logging level names."""
+        log_path = tmp_path / 'salted.log'
+        test_args = ['salted', '--log_file', str(log_path), '--log_level', 'error']
+
+        with patch('sys.argv', test_args), \
+                patch('salted.Salted') as mock_salted_class:
+            mock_checker = MagicMock()
+            mock_checker.check.side_effect = err.DeadLinksException('dead link found')
+            mock_salted_class.return_value = mock_checker
+            with pytest.raises(SystemExit) as excinfo:
+                command_line.main()
+
+        assert excinfo.value.code == 1
+        contents = log_path.read_text(encoding='utf-8')
+        assert 'DEBUG:' not in contents
+        assert 'ERROR: dead link found' in contents
+
+    def test_invalid_log_level_is_rejected(self, capsys):
+        """Unknown --log_level values fail via argparse with exit code 2."""
+        test_args = ['salted', '--log_level', 'TRACE']
+
+        with patch('sys.argv', test_args), \
+                pytest.raises(SystemExit) as excinfo:
+            command_line.main()
+
+        assert excinfo.value.code == 2
+        assert 'invalid choice' in capsys.readouterr().err
+
+    def test_unopenable_log_file_exits_with_parser_error(self, tmp_path, capsys):
+        """An invalid --log_file path reports a CLI error without a traceback."""
+        bad_log = tmp_path / 'missing-dir' / 'salted.log'
+        test_args = ['salted', '--log_file', str(bad_log)]
+
+        with patch('sys.argv', test_args), \
+                pytest.raises(SystemExit) as excinfo:
+            command_line.main()
+
+        assert excinfo.value.code == 2
+        assert 'Cannot open log file' in capsys.readouterr().err
+
+    def test_cli_subprocess_log_file_and_level(self, tmp_path):
+        """In a fresh CLI process, --log_file captures logs instead of stderr."""
+        import subprocess
+        import sys
+
+        log_path = tmp_path / 'cli.log'
+        missing = tmp_path / 'does-not-exist'
+        result = subprocess.run(
+            [sys.executable, '-c', 'from salted.command_line import main; main()',
+             '-i', str(missing), '--log_file', str(log_path), '--log_level', 'debug'],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        assert result.returncode == 1
+        assert result.stderr == ''
+        contents = log_path.read_text(encoding='utf-8')
+        assert 'DEBUG: salted called via the CLI' in contents
+        assert 'ERROR: ' in contents
+        assert 'does not exist' in contents
+
+    def test_cli_subprocess_log_level_without_log_file(self, tmp_path):
+        """Without --log_file, --log_level controls stderr logging."""
+        import subprocess
+        import sys
+
+        missing = tmp_path / 'does-not-exist'
+        result = subprocess.run(
+            [sys.executable, '-c', 'from salted.command_line import main; main()',
+             '-i', str(missing), '--log_level', 'DEBUG'],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        assert result.returncode == 1
+        assert 'DEBUG: salted called via the CLI' in result.stderr
+        assert 'ERROR: ' in result.stderr
+
+    def test_cli_subprocess_default_log_level_hides_debug(self, tmp_path):
+        """Default log level remains WARNING, hiding DEBUG messages."""
+        import subprocess
+        import sys
+
+        missing = tmp_path / 'does-not-exist'
+        result = subprocess.run(
+            [sys.executable, '-c', 'from salted.command_line import main; main()',
+             '-i', str(missing)],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        assert result.returncode == 1
+        assert 'DEBUG:' not in result.stderr
+        assert 'ERROR: ' in result.stderr
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 

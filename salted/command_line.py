@@ -65,6 +65,9 @@ _VALIDATED_OVERRIDES = (
 )
 
 
+_LOG_LEVELS = ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL')
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Build the argument parser for the salted CLI.
 
@@ -227,6 +230,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=False,
         help=("Suppress progress messages and bars (they go to stderr). Warnings, errors "
               "and the report are still written. Useful for CI logs."))
+    parser.add_argument(
+        "--log_file",
+        type=pathlib.Path,
+        default=None,
+        help="Write log messages to this file instead of stderr.",
+        metavar='<path>')
+    parser.add_argument(
+        "--log_level",
+        type=str.upper,
+        choices=_LOG_LEVELS,
+        default='WARNING',
+        help=("Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL; "
+              "default: WARNING)."),
+        metavar='<level>')
 
     return parser
 
@@ -319,50 +336,94 @@ def _apply_special_overrides(checker: 'salted.Salted',
         checker.quiet = True
 
 
+def _configure_logging(
+    log_level: str,
+    log_file: pathlib.Path | None,
+) -> tuple[logging.FileHandler, int] | None:
+    """Configure CLI logging according to the selected level and output target.
+
+    When ``log_file`` is provided, attaches a UTF-8 ``FileHandler`` to the root
+    logger and returns ``(handler, previous_level)`` so the caller can detach
+    and close it on exit. Otherwise delegates to ``logging.basicConfig`` so
+    messages go to stderr.
+
+    Args:
+        log_level: Uppercase standard logging level name.
+        log_file: Optional path to write log messages to instead of stderr.
+
+    Returns:
+        A ``(handler, previous_level)`` tuple when a file handler was attached,
+        or ``None`` when logging goes to stderr.
+    """
+    level = getattr(logging, log_level)
+    log_format = '%(levelname)s: %(message)s'
+    if log_file is not None:
+        handler = logging.FileHandler(log_file, encoding='utf-8')
+        handler.setFormatter(logging.Formatter(log_format))
+        root_logger = logging.getLogger()
+        previous_level = root_logger.level
+        root_logger.addHandler(handler)
+        root_logger.setLevel(level)
+        return handler, previous_level
+    logging.basicConfig(level=level, format=log_format)
+    return None
+
+
 def main() -> None:
     """Provide an entrypoint for the command line interface of salted.
 
     Parses command line arguments, overrides defaults and config file settings,
     and runs the link checker.
     """
-    # The library itself never configures logging (see salted/__init__.py),
-    # so the CLI does: warnings and errors go to stderr as before.
-    logging.basicConfig(level=logging.WARNING,
-                        format='%(levelname)s: %(message)s')
-    logger.debug('salted called via the CLI')
-
     parser = _build_arg_parser()
     args = parser.parse_args()
 
-    # Create the application instance after parsing so --config is known.
-    # A bad config file (missing, unreadable, corrupted) is a clear, expected
-    # user error: the message is already logged, so stop with a non-zero exit
-    # code instead of dumping a traceback.
+    # The library itself never configures logging (see salted/__init__.py),
+    # so the CLI does: warnings and errors go to stderr unless --log_file is given.
     try:
-        checker = salted.Salted(config_path=args.config)
-    except ConfigFileError:
-        sys.exit(1)
+        file_logging = _configure_logging(args.log_level, args.log_file)
+    except OSError as exc:
+        parser.error(f"Cannot open log file '{args.log_file}': {exc}")
 
-    # Settings on the command line interface shall override any setting in a
-    # configfile and the defaults.
-    _apply_mapped_overrides(checker, args, parser)
-    _apply_special_overrides(checker, args)
-
-    # Everything caught here is an expected, actionable outcome rather than a
-    # defect: a path that does not exist or a file in an unsupported format,
-    # a template or output folder that cannot be used, a config file pointing
-    # outside its own folder, dead links found by a CI run, or a .bib file
-    # without the BibTeX extra installed. All of them are reported the way a
-    # bad config file is reported - a clear message and a non-zero exit code,
-    # no traceback. The exceptions still propagate for library use, which
-    # never goes through main().
     try:
-        checker.check(checker.searchpath)
-    except MissingOptionalDependencyError:
-        # The install hint was already logged where the file was rejected,
-        # so repeating it here would only print the same message twice.
-        sys.exit(1)
-    except (InvalidSettingError, UnsafeTemplateError, ConfigFileError,
-            DeadLinksException) as exc:
-        logger.error(str(exc))
-        sys.exit(1)
+        logger.debug('salted called via the CLI')
+
+        # Create the application instance after parsing so --config is known.
+        # A bad config file (missing, unreadable, corrupted) is a clear, expected
+        # user error: the message is already logged, so stop with a non-zero exit
+        # code instead of dumping a traceback.
+        try:
+            checker = salted.Salted(config_path=args.config)
+        except ConfigFileError:
+            sys.exit(1)
+
+        # Settings on the command line interface shall override any setting in a
+        # configfile and the defaults.
+        _apply_mapped_overrides(checker, args, parser)
+        _apply_special_overrides(checker, args)
+
+        # Everything caught here is an expected, actionable outcome rather than a
+        # defect: a path that does not exist or a file in an unsupported format,
+        # a template or output folder that cannot be used, a config file pointing
+        # outside its own folder, dead links found by a CI run, or a .bib file
+        # without the BibTeX extra installed. All of them are reported the way a
+        # bad config file is reported - a clear message and a non-zero exit code,
+        # no traceback. The exceptions still propagate for library use, which
+        # never goes through main().
+        try:
+            checker.check(checker.searchpath)
+        except MissingOptionalDependencyError:
+            # The install hint was already logged where the file was rejected,
+            # so repeating it here would only print the same message twice.
+            sys.exit(1)
+        except (InvalidSettingError, UnsafeTemplateError, ConfigFileError,
+                DeadLinksException) as exc:
+            logger.error(str(exc))
+            sys.exit(1)
+    finally:
+        if file_logging is not None:
+            file_handler, previous_level = file_logging
+            root_logger = logging.getLogger()
+            root_logger.removeHandler(file_handler)
+            root_logger.setLevel(previous_level)
+            file_handler.close()
